@@ -249,6 +249,10 @@ function texFromCanvas(cv) {
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   return tex;
 }
+// szöveghez: mipmap nélkül. A szöveg nagyjából 1:1-ben látszik, és a mipmapes (trilineáris) szűrés ilyenkor a felére
+// kicsinyített, elmosott változatot is belekeverte: a betűk homályosak lettek (Patrik: „kicsit mintha homályos lenne”).
+// A vászon ezért eleve nagyobb felbontású, és sima lineáris szűréssel kicsinyül.
+function textTex(tex) { tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; return tex; }
 function makeItem(it, k) {
   const q = Math.min(2, window.devicePixelRatio || 1) * (it.kind === 'title' || it.kind === 'label' ? 1.5 : 1);   // a széles leírás kisebb felbontással (kockánként újrarajzolódik)
   const geo = new THREE.PlaneGeometry(it.w * k, it.h * k, 1, it.flat ? 1 : Math.max(24, Math.min(96, Math.round(it.h / 10))));
@@ -256,7 +260,7 @@ function makeItem(it, k) {
   group.add(o.holder);
   const add = (mat, z, order) => {
     if (!it.flat) clipped(mat);                      // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
-    const m = onLayer(new THREE.Mesh(geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
+    const m = onLayer(new THREE.Mesh(o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
     o.holder.add(m); o.mats.push(mat);
   };
   if (it.video) {
@@ -286,9 +290,73 @@ function makeItem(it, k) {
     // (a fehér belső perem-ragyogás kikerült: Patrik: „a képekről ezt a perem glow-ot vegyük le”)
     add(new THREE.MeshBasicMaterial({ map: vt, alphaMap: mt, transparent: true, depthWrite: false, color: new THREE.Color(0.95, 0.95, 0.95) }), 0, 1);
     o.video = v; o.texs.push(vt, mt);
+  } else if (it.kind === 'desc' && it.spread) {
+    // Széthúzott bekezdés (Patrik: „kicsit gyorsan megy össze … nem ilyen smooth”, „kicsit homályos”): a szavakat egyszer,
+    // nagy felbontásban egy vászonra rajzoljuk (az összeállt helyükön), és minden szó külön kis lap; összeálláskor csak a
+    // lapok x-e és átlátszósága változik. Korábban a bekezdést minden mozdulatnál újra kellett rajzolni és feltölteni
+    // (ettől rángatott), és emiatt csak 1×-es felbontású volt (ettől volt homályos).
+    geo.dispose();
+    o.geo = new THREE.BufferGeometry();
+    const qd = Math.min(2 * (window.devicePixelRatio || 1), 4096 / Math.max(1, it.w), 4096 / Math.max(1, it.h));
+    const cv = document.createElement('canvas'); cv.width = Math.round(it.w * qd); cv.height = Math.round(it.h * qd);
+    const tex = textTex(texFromCanvas(cv)), g = cv.getContext('2d');
+    let words = [], nl = 1, mg = 0;
+    o.layoutWords = () => {
+      g.clearRect(0, 0, cv.width, cv.height);
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#f2f2f2';
+      g.font = `400 ${it.ds * qd}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = '0px';
+      const W = it.w, sp = g.measureText(' ').width / qd, pad = 2;
+      words = []; nl = it.lines.length; mg = sp * 0.45;
+      it.lines.forEach((l, i) => {
+        const ws = l.split(' ').filter(Boolean), wd = ws.map(w => g.measureText(w).width / qd);
+        const sum = wd.reduce((a, b) => a + b, 0), tot = sum + sp * (ws.length - 1);
+        const gap = ws.length > 1 ? (W - 2 * pad - sum) / (ws.length - 1) : 0;
+        let xa = (W - tot) / 2, xs = ws.length > 1 ? pad : xa;
+        const top = i * it.dl, y = top + it.ds * 1.05;
+        ws.forEach((w, j) => {
+          g.fillText(w, xa * qd, y * qd);
+          words.push({ xa, xs, w: wd[j], line: i, top, bot: Math.min(it.h, top + it.dl) });
+          xa += wd[j] + sp; xs += wd[j] + gap;
+        });
+      });
+      const n = words.length, pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), col = new Float32Array(n * 16), idx = [];
+      words.forEach((wd, j) => {
+        const u0 = (wd.xa - mg) / W, u1 = (wd.xa + wd.w + mg) / W, v0 = 1 - wd.top / it.h, v1 = 1 - wd.bot / it.h;
+        const y0 = (it.h / 2 - wd.top) * k, y1 = (it.h / 2 - wd.bot) * k;
+        pos.set([0, y0, 0, 0, y0, 0, 0, y1, 0, 0, y1, 0], j * 12);
+        uv.set([u0, v0, u1, v0, u0, v1, u1, v1], j * 8);
+        col.fill(1, j * 16, j * 16 + 16);
+        const b = j * 4; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+      });
+      o.geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      o.geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      o.geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
+      o.geo.setIndex(idx);
+      o.base = pos.slice(); o.lastU = NaN;
+      tex.needsUpdate = true;
+    };
+    // p: 0 = széthúzva, 1 = összeállt; az alsó sorok kicsit később
+    o.setP = p => {
+      const pa = o.geo.attributes.position, ca = o.geo.attributes.color;
+      if (!pa) return;
+      words.forEach((wd, j) => {
+        const pl = ease(clamp(p * 1.35 - 0.35 * (nl > 1 ? wd.line / (nl - 1) : 0), 0, 1));
+        const x0 = (lerp(wd.xs, wd.xa, pl) - mg - it.w / 2) * k, x1 = x0 + (wd.w + 2 * mg) * k;
+        pa.array[j * 12] = pa.array[j * 12 + 6] = x0; pa.array[j * 12 + 3] = pa.array[j * 12 + 9] = x1;
+        const a = 0.75 + 0.25 * pl;
+        for (let v = 0; v < 4; v++) ca.array[j * 16 + v * 4 + 3] = a;
+      });
+      pa.needsUpdate = true; ca.needsUpdate = true;
+    };
+    o.p = 0;
+    o.redraw = () => { o.layoutWords(); o.setP(o.p); };   // a betű betöltése után újra
+    o.redraw();
+    add(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, vertexColors: true }), 0, 1);
+    o.texs.push(tex);
   } else {
     const cv = document.createElement('canvas'); cv.width = Math.round(it.w * q); cv.height = Math.round(it.h * q);
     const tex = texFromCanvas(cv);
+    if (it.kind !== 'img') textTex(tex);
     const g = cv.getContext('2d');
     if (it.kind === 'img') imageDrawer(it, () => { tex.needsUpdate = true; })(g, q);
     else {
@@ -476,8 +544,12 @@ export function updateDrum(dt, s, closing) {
       return;
     }
     if (it.spread) {                                 // a leírás szavai felfelé jövet, a közép alatt állnak össze
-      const p = u >= -vh * 0.06 ? 1 : 1 - THREE.MathUtils.smoothstep(-u, vh * 0.06, vh * 0.4);
-      if (Math.abs(p - o.p) > 0.002 || (p !== o.p && (p === 0 || p === 1))) { o.p = p; o.redraw(); }
+      // hosszabb úton áll össze (ahogy beér, a középig), és időben simítva követi a görgetést (Patrik: „kicsit gyorsan
+      // megy össze … nem ilyen smooth”; korábban a közép alatti ~0,34 képernyőnyin, a görgetéshez kötve)
+      const pt = u >= -vh * 0.02 ? 1 : 1 - THREE.MathUtils.smoothstep(-u, vh * 0.02, vh * 0.52);
+      o.pv = o.pv === undefined ? pt : o.pv + (pt - o.pv) * (1 - Math.exp(-5 * dt));
+      if (Math.abs(o.pv - pt) < 0.001) o.pv = pt;
+      if (Math.abs(o.pv - o.p) > 0.0005) { o.p = o.pv; o.setP ? o.setP(o.p) : o.redraw(); }
     }
     const vis = Math.abs(u) - it.h / 2 < lim && ca > 0.002;
     o.holder.visible = vis;
