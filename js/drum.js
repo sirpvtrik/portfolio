@@ -97,7 +97,8 @@ export function drumLayout(o) {
   items.push({ kind: 'desc', w: sW, dW, h: dH, x: 0, lines, ds, dl, spread: true, yc: dY });
   let y = dY + dH / 2 + G;                                                         // a következő elem teteje
   const add = (it, h) => { it.yc = y + h / 2; items.push(it); y += h; };
-  if (cover) { add({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius }, cvH); y += G; }
+  let lastImg = null;                                                              // az utoljára hozzáadott nagy kép (a szöveg rá ereszkedik)
+  if (cover) { lastImg = { kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius }; add(lastImg, cvH); y += G; }
   // nagy kép (detail.full / detail.after): a borító szélességében; aspect esetén a saját arányában (a borító arányára vágva
   // a széléhez közeli szöveg levágódna, pl. a Kurwa catalog képén); { src, video, loop }: videó (pl. GIF-ből), loop: ismétlődik
   const big = g => {
@@ -105,6 +106,21 @@ export function drumLayout(o) {
     if (g && g.text) {
       measure.font = `400 ${ds}px ${FONT}`;
       const ls = wrap(measure, tr(g.text) || '', dW), h = Math.max(1, ls.length) * dl + ds * 0.6;
+      // Ráereszkedés (Patrik, rajz: két egymást keresztező hullám, „mintha térben görgetnénk”): ha közvetlenül egy kép
+      // után jön, a kép középre érve megáll, a szöveg alulról ráereszkedik (térben elé kerül, a kép hátrébb húzódik és
+      // frostot kap), majd a kettő együtt gördül tovább. A kép a szöveg közepéhez kötve megy ki, ezért a szöveg közepe a
+      // kép közepétől legalább ~0,62 képernyőnyire van (ennyi ideig áll a kép), és utána a következő elemig a kép alsó
+      // fele is kifér.
+      if (!prevText && lastImg) {
+        const P = Math.max(lastImg.h / 2 + Gt + h / 2, vh * 0.62);
+        y = lastImg.yc + P - h / 2;
+        const t = { kind: 'desc', w: sW, dW, h, x: 0, lines: ls, ds, dl, spread: true, pairImg: lastImg };
+        add(t, h);
+        lastImg.pairText = t;
+        y = Math.max(y, t.yc + lastImg.h / 2);                                     // a kép alja is kiférjen a következő elem előtt
+        lastImg = null; prevText = false;                                          // a következő elem előtt rendes (képek közti) köz
+        return;
+      }
       if (!prevText) y -= G - Gt;                                                  // az előző kép utáni köz is kisebb
       add({ kind: 'desc', w: sW, dW, h, x: 0, lines: ls, ds, dl, spread: true }, h);
       prevText = true;
@@ -113,7 +129,8 @@ export function drumLayout(o) {
     const a = g && g.aspect;
     let w = cvW, h = a ? cvW / a : cvH;
     if (h > vh * 0.7) { h = vh * 0.7; w = a ? h * a : cvW * h / cvH; }
-    add({ kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius }, h);
+    lastImg = { kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius };
+    add(lastImg, h);
     prevText = false;
   };
   full.forEach(g => { big(g); y += prevText ? Gt : G; });
@@ -258,15 +275,21 @@ function imageDrawer(it, onLoad) {
 // látsszon, mert elárulja, hogy nem a hengerből jön): a test aktuális körvonala (lekerekített téglalap, a pufferben
 // pixelben) minden tartalom-anyag végén levágja a képpontot, 1 px-es lágy széllel.
 const clipU = { uClip: { value: new THREE.Vector4(0, 0, 1e5, 1e5) }, uClipR: { value: 0 } };
-function clipped(mat) {
+// bias: a kép elmosása (frost) a textúra kisebb mip-szintjeiről; a képek saját programot kapnak (a cache-kulcs más)
+function clipped(mat, bias) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.uClip = clipU.uClip; sh.uniforms.uClipR = clipU.uClipR;
+    if (bias) {
+      sh.uniforms.uBias = bias;
+      sh.fragmentShader = 'uniform float uBias;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+        THREE.ShaderChunk.map_fragment.replace('texture2D( map, vUv )', 'texture2D( map, vUv, uBias )'));
+    }
     sh.fragmentShader = 'uniform vec4 uClip;\nuniform float uClipR;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
       vec2 cq = abs(gl_FragCoord.xy - uClip.xy) - uClip.zw + uClipR;
       float csd = length(max(cq, 0.0)) + min(max(cq.x, cq.y), 0.0) - uClipR;
       gl_FragColor.a *= clamp(0.5 - csd, 0.0, 1.0);`);
   };
-  mat.customProgramCacheKey = () => 'drumClip';
+  mat.customProgramCacheKey = () => bias ? 'drumClipB' : 'drumClip';
   return mat;
 }
 
@@ -296,8 +319,9 @@ function makeItem(it, k) {
   const geo = new THREE.PlaneGeometry(it.w * k, it.h * k, 1, it.flat ? 1 : Math.max(24, Math.min(96, Math.round(it.h / 10))));
   const o = { it, geo, base: geo.attributes.position.array.slice(), holder: new THREE.Group(), lastU: NaN, mats: [], texs: [], played: false };
   group.add(o.holder);
+  o.bias = { value: 0 };                                // a kép frostja (a ráereszkedő szöveg alatt)
   const add = (mat, z, order, geom) => {
-    if (!it.flat) clipped(mat);                      // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
+    if (!it.flat) clipped(mat, it.kind === 'img' ? o.bias : null);   // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
     const m = onLayer(new THREE.Mesh(geom || o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
     o.holder.add(m); o.mats.push(mat);
   };
@@ -616,8 +640,13 @@ export function updateDrum(dt, s, closing) {
   let spread = 0, words = 0;
   items.forEach(o => { if (o.it.flat) { words++; spread = Math.max(spread, o.spV === undefined ? 1 : o.spV); } });
   outroT = words && spread < 0.02 && !closing ? outroT + dt : 0;
+  const Zd = vh * 0.09 * k;                         // a ráereszkedésnél ennyivel kerül a szöveg elé, a kép hátra
   items.forEach(o => {
-    const it = o.it, u = s - it.yc;
+    const it = o.it;
+    // a szöveg alatti kép: középre érve megáll, amíg a szöveg közepe oda nem ér, utána a szöveggel együtt megy tovább
+    const u = it.pairText ? s - clamp(s, it.yc, it.pairText.yc) : s - it.yc;
+    // a ráereszkedés mértéke (0 → 1): ahogy a szöveg alulról a kép közepére ér
+    const pr = it.pairText || it.pairImg ? THREE.MathUtils.smoothstep(s - (it.pairText || it).yc, -vh * 0.55, -vh * 0.04) : 0;
     if (it.flat) {                                   // a kivezetés szavai: síkban, a testen kívül; széthúzva jönnek, görgetésre összeállnak
       const vis = Math.abs(u) < vh * 0.5 + it.h && ca > 0.002;
       o.holder.visible = vis;
@@ -661,8 +690,9 @@ export function updateDrum(dt, s, closing) {
         if (!it.of) im0.spV += (tt - im0.spV) * Math.min(1, dt * 10);
         sp = im0.x * im0.sx * im0.spV;
       }
-      o.holder.position.set((it.x + sp) * k, 0, 0);
+      o.holder.position.set((it.x + sp) * k, 0, it.pairText ? -Zd * pr : it.pairImg ? Zd * pr : 0);
       let a = ca;
+      if (it.pairText) { o.bias.value = 3.2 * pr; a = ca * (1 - 0.5 * pr); }    // a szöveg alatt: frost és sötétebb (38%-on a világos képrészeken gyenge volt a kontraszt)
       if (it.of) {                                   // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
         const over = hov && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
