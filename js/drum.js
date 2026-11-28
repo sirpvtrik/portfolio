@@ -20,6 +20,9 @@ const FONT = "'Nohemi', Archivo, 'Helvetica Neue', Arial, sans-serif";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = x => x * x * (3 - 2 * x);
 const lerp = (a, b, t) => a + (b - a) * t;
+// lágy clamp: a és b között x, kívül a / b, a két sarkon w szélességben folytonos meredekséggel (nincs sebességugrás)
+const rampS = (t, w) => t <= -w ? 0 : t >= w ? t : (t + w) * (t + w) / (4 * w);
+const softClamp = (x, a, b, w) => a + rampS(x - a, w) - rampS(x - b, w);
 const srcOf = g => (g && typeof g === 'object') ? g.src : g;
 
 const measure = document.createElement('canvas').getContext('2d');
@@ -117,7 +120,10 @@ export function drumLayout(o) {
         const t = { kind: 'desc', w: sW, dW, h, x: 0, lines: ls, ds, dl, spread: true, pairImg: lastImg };
         add(t, h);
         lastImg.pairText = t;
-        y = Math.max(y, t.yc + lastImg.h / 2);                                     // a kép alja is kiférjen a következő elem előtt
+        // a kép csak akkor indul tovább, amikor a szöveg már majdnem kiment felül (Patrik: „ráereszkedik a szöveg, így
+        // felgördül, majd továbbmegy, majd a kép is megy”); a következő elem a kép újraindulása után jön
+        lastImg.rel = t.yc + vh * 0.46;
+        y = Math.max(y, lastImg.rel + lastImg.h / 2);
         lastImg = null; prevText = false;                                          // a következő elem előtt rendes (képek közti) köz
         return;
       }
@@ -643,10 +649,15 @@ export function updateDrum(dt, s, closing) {
   const Zd = vh * 0.09 * k;                         // a ráereszkedésnél ennyivel kerül a szöveg elé, a kép hátra
   items.forEach(o => {
     const it = o.it;
-    // a szöveg alatti kép: középre érve megáll, amíg a szöveg közepe oda nem ér, utána a szöveggel együtt megy tovább
-    const u = it.pairText ? s - clamp(s, it.yc, it.pairText.yc) : s - it.yc;
-    // a ráereszkedés mértéke (0 → 1): ahogy a szöveg alulról a kép közepére ér
-    const pr = it.pairText || it.pairImg ? THREE.MathUtils.smoothstep(s - (it.pairText || it).yc, -vh * 0.55, -vh * 0.04) : 0;
+    // a szöveg alatti kép: középre érve megáll, a szöveg felgördül rajta és továbbmegy, utána indul tovább a kép is; a
+    // megállás és az indulás lágy (a sebessége nem ugrik: sima rámpa a két végén)
+    const u = it.pairText ? s - softClamp(s, it.yc, it.rel, vh * 0.12) : s - it.yc;
+    // a ráereszkedés mértéke (0 → 1 → 0): ahogy a szöveg alulról a kép közepére ér, majd felül kimegy
+    let pr = 0;
+    if (it.pairText || it.pairImg) {
+      const ut = s - (it.pairText || it).yc;
+      pr = THREE.MathUtils.smoothstep(ut, -vh * 0.55, -vh * 0.04) * (1 - THREE.MathUtils.smoothstep(ut, vh * 0.1, vh * 0.42));
+    }
     if (it.flat) {                                   // a kivezetés szavai: síkban, a testen kívül; széthúzva jönnek, görgetésre összeállnak
       const vis = Math.abs(u) < vh * 0.5 + it.h && ca > 0.002;
       o.holder.visible = vis;
