@@ -101,7 +101,7 @@ export function drumLayout(o) {
   let y = dY + dH / 2 + G;                                                         // a következő elem teteje
   const add = (it, h) => { it.yc = y + h / 2; items.push(it); y += h; };
   let lastImg = null;                                                              // az utoljára hozzáadott nagy kép (a szöveg rá ereszkedik)
-  if (cover) { lastImg = { kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius }; add(lastImg, cvH); y += G; }
+  if (cover) { lastImg = { kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }; add(lastImg, cvH); y += G; }
   // nagy kép (detail.full / detail.after): a borító szélességében; aspect esetén a saját arányában (a borító arányára vágva
   // a széléhez közeli szöveg levágódna, pl. a Kurwa catalog képén); { src, video, loop }: videó (pl. GIF-ből), loop: ismétlődik
   const big = g => {
@@ -135,7 +135,7 @@ export function drumLayout(o) {
     const a = g && g.aspect;
     let w = cvW, h = a ? cvW / a : cvH;
     if (h > vh * 0.7) { h = vh * 0.7; w = a ? h * a : cvW * h / cvH; }
-    lastImg = { kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius };
+    lastImg = { kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true };
     add(lastImg, h);
     prevText = false;
   };
@@ -300,7 +300,10 @@ function clipped(mat, bias) {
             float w = exp(-2.0 * rr * rr);
             acc += texture2D( map, vUv + o * uBlur, uBias ) * w; wsum += w;
           }
-          sampledDiffuseColor = acc / wsum;
+          // a szín az elmosottból (csak az átlátszatlan minták), az alfa (a lekerekített sarok) az élesből: különben a
+          // sarkok kitöltődtek (Patrik: „a kép széléről lekerült a lekerekítés”)
+          float sa = texture2D( map, vUv ).a;
+          sampledDiffuseColor = vec4(acc.rgb / max(acc.a, 1e-3), sa);
         }`));
     }
     sh.fragmentShader = 'uniform vec4 uClip;\nuniform float uClipR;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
@@ -659,7 +662,12 @@ export function updateDrum(dt, s, closing) {
   let spread = 0, words = 0;
   items.forEach(o => { if (o.it.flat) { words++; spread = Math.max(spread, o.spV === undefined ? 1 : o.spV); } });
   outroT = words && spread < 0.02 && !closing ? outroT + dt : 0;
-  const Zd = vh * 0.09 * k;                         // a ráereszkedésnél ennyivel kerül a szöveg elé, a kép hátra
+  // Két váltakozó hullám (Patrik rajza: két egymást keresztező hullám oldalnézetben, „mintha két váltakozó hullám
+  // cserélgetné egymást”): minden nagy kép és képek közti szöveg, ahogy áthalad, hátulról érkezik, középen elöl van, és
+  // távozáskor hátrébb húzódik (wave = cos); a szöveg alatti kép ráadásul a szöveg érkezésével hátra megy, így a szöveg
+  // és a kép keresztezi egymást, és két egymást követő kép is így váltja egymást.
+  const Zd = vh * 0.12 * k;
+  const wave = uu => Math.cos(Math.PI * clamp(uu / (vh * 0.55), -1, 1));
   items.forEach(o => {
     const it = o.it;
     // a szöveg alatti kép: középre érve megáll, a szöveg felgördül rajta és továbbmegy, utána indul tovább a kép is; a
@@ -717,8 +725,10 @@ export function updateDrum(dt, s, closing) {
         if (!it.of) im0.spV += (tt - im0.spV) * Math.min(1, dt * 10);
         sp = im0.x * im0.sx * im0.spV;
       }
-      o.holder.position.set((it.x + sp) * k, 0, it.pairText ? -Zd * pr : it.pairImg ? Zd * pr : 0);
+      const zw = it.pairImg ? Zd * wave(u) : it.big ? Zd * (wave(u) - 2 * pr) : 0;
+      o.holder.position.set((it.x + sp) * k, 0, zw);
       let a = ca;
+      if (it.big || it.pairImg) a *= 1 - 0.3 * clamp(-zw / Zd, 0, 1);   // hátul kicsit halványabb (mélység)
       if (it.pairText) {                             // a szöveg alatt: frost és sötétebb (38%-on a világos képrészeken gyenge volt a kontraszt)
         // a minták egy elmosottabb mip-szintről jönnek, hogy összeérjenek (1,6-on a minták között halvány, ismétlődő
         // kontúrok, „visszhangok” látszottak)
