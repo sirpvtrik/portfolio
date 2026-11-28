@@ -26,8 +26,7 @@ const measure = document.createElement('canvas').getContext('2d');
 // Tördelés (Patrik: „tördelésre és az angolnál is figyeljünk, az »őket« nagyon kilóg”):
 // - a rövid névelők, kötőszavak nem maradnak a sor végén: nem törő szóközzel a következő szóhoz tapadnak (a szavas
 //   összeálló animációban együtt mozognak);
-// - az utolsó sor nem lehet egyetlen szó, és nem lehet nagyon rövid (fattyúsor): az előző sorból annyi szó jön le,
-//   hogy legalább két szó és a sorszélesség ~negyede legyen benne, de ne legyen hosszabb az előzőnél.
+// - kiegyenlített sorok, az utolsó sor nem lehet egyetlen szó, és nem lehet nagyon rövid (fattyúsor): lásd lent.
 const GLUE = new Set(['a', 'az', 'és', 's', 'egy', 'e', 'an', 'the', 'i', 'of', 'to', 'in', 'on', 'at', 'by', 'or', '&', '–', '—']);
 const NB = '\u00a0';
 function wrap(g, text, maxW) {
@@ -37,22 +36,31 @@ function wrap(g, text, maxW) {
     while (i < raw.length - 1 && GLUE.has(raw[i].toLowerCase()) && w.length < 24) { w += NB + raw[++i]; if (!GLUE.has(raw[i].toLowerCase())) break; }
     ws.push(w);
   }
-  const W = t => g.measureText(t).width;
-  const lines = []; let line = [];
-  for (const w of ws) {
-    const t = line.concat(w).join(' ');
-    if (W(t) > maxW && line.length) { lines.push(line); line = [w]; } else line.push(w);
+  // kiegyenlített tördelés (Patrik: „nagyon furán vannak tördelve”): a mohó tördelés minden sort a lehető leghosszabbra
+  // töltött, középre zárva rongyos lett (pl. 510 / 571 / 555 / 505 / 408 / 208 px). Most a bekezdés egészére keressük azt
+  // a törést, ahol a sorok a legegyformábbak (a sorok hiányának négyzetösszege a legkisebb, dinamikus programozással), és
+  // az utolsó sor sem lehet egyetlen szó vagy nagyon rövid.
+  const W = t => g.measureText(t).width, n = ws.length;
+  if (!n) return [];
+  const sp = W(' '), wd = ws.map(W);
+  const best = new Array(n + 1).fill(Infinity), nxt = new Array(n + 1).fill(n);
+  best[n] = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    let w = -sp;
+    for (let j = i; j < n; j++) {
+      w += sp + wd[j];
+      if (w > maxW && j > i) break;
+      const last = j === n - 1, cnt = j - i + 1;
+      let c;
+      if (last) {
+        const lack = Math.max(0, maxW * 0.45 - w) / maxW;
+        c = lack * lack * 6 + (cnt < 2 && i > 0 ? 4 : 0);
+      } else { const sl = (maxW - w) / maxW; c = sl * sl; }
+      if (c + best[j + 1] < best[i]) { best[i] = c + best[j + 1]; nxt[i] = j + 1; }
+    }
   }
-  if (line.length) lines.push(line);
-  // fattyúsor: az utolsó sor kapjon szavakat az előzőből
-  for (let guard = 0; lines.length > 1 && guard < 8; guard++) {
-    const last = lines[lines.length - 1], prev = lines[lines.length - 2];
-    const short = last.length < 2 || W(last.join(' ')) < maxW * 0.25;
-    if (!short || prev.length < 3) break;
-    const cand = [prev[prev.length - 1]].concat(last);
-    if (W(cand.join(' ')) > maxW || W(cand.join(' ')) > W(prev.slice(0, -1).join(' '))) break;
-    lines[lines.length - 1] = cand; lines[lines.length - 2] = prev.slice(0, -1);
-  }
+  const lines = [];
+  for (let i = 0; i < n; i = nxt[i]) lines.push(ws.slice(i, nxt[i]));
   return lines.map(l => l.join(' '));
 }
 
