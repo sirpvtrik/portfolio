@@ -8,7 +8,7 @@
 // Galéria-videó ({ src, video }): amikor a kép a képernyő közepéhez ér, egyszer lejátszódik, és az utolsó kockáján áll
 // meg (az maga a poszter); ha messze elment, visszaáll az elejére.
 // Vissza: a tartalom elhalványul, a test visszacsukódik a pill helyére (a toronyban az a pill a helyén marad).
-import { PW, PH, S } from './config.js';
+import { PW, PH, S, reduced } from './config.js';
 import { onLayer, LAYER_BG, LAYER_GLASS, U, camera, renderer } from './scene.js';
 import { cursorHead } from './cursor.js';
 import { tr } from './lang.js';
@@ -97,16 +97,16 @@ export function drumLayout(o) {
   items.push({ kind: 'desc', w: sW, dW, h: dH, x: 0, lines, ds, dl, spread: true, yc: dY });
   let y = dY + dH / 2 + G;                                                         // a következő elem teteje
   const add = (it, h) => { it.yc = y + h / 2; items.push(it); y += h; };
-  // Cikcakk (Patrik: „térben akarnám mindenképp”, „nem kéne a képre rámenjen, hanem cikcakkban váltakozzon … hullámozva
-  // váltják egymást”): a nagy képek és a köztük lévő szövegek felváltva jobbról / balról érkeznek és oda is távoznak
-  // (zig: ±1); zx: mennyit térhet ki oldalra (a test széléig kifér, a képernyő legfeljebb 15%-a)
+  // Lebegés (Patrik: „térben akarnám mindenképp”, majd a cikcakkra: „ne rázkódjanak ennyire, mert elszédülök”, „mintha
+  // lebegnének kicsit, de ne legyen ez a full cikcakkos érzet”): a nagy képek és a köztük lévő szövegek (fl) lassan,
+  // kicsit lebegnek a térben; mindegyik saját ütemben (ph: fázisok), így nem együtt mozognak
   let zi = 0;
-  const zig = (it, w) => { it.zig = zi++ % 2 ? -1 : 1; it.zx = Math.max(24, Math.min(vw * 0.15, (vw - 40 - w) / 2 + w * 0.05)); return it; };
+  const floaty = it => { const r = n => (Math.sin(zi * 12.9898 + n * 78.233) * 43758.5453) % 1; it.fl = [r(1), r(2), r(3), r(4)].map(v => Math.abs(v) * 6.283); zi++; return it; };
   // a képek közti szövegek megjelenése váltakozik (Patrik: „mesterkéld meg … sokkal jobb és változatosabb”); { text, fx }
   // a config-ban felülírja: 'light' olvasófény, 'focus' élesre álló szavak, 'rise' alulról felúszó sorok, 'spread' széthúzva
   const FX = ['light', 'focus', 'rise'];
   let fxI = 0;
-  if (cover) { add(zig({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }, cvW), cvH); y += G; }
+  if (cover) { add(floaty({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }), cvH); y += G; }
   // nagy kép (detail.full / detail.after): a borító szélességében; aspect esetén a saját arányában (a borító arányára vágva
   // a széléhez közeli szöveg levágódna, pl. a Kurwa catalog képén); { src, video, loop }: videó (pl. GIF-ből), loop: ismétlődik
   const big = g => {
@@ -114,17 +114,17 @@ export function drumLayout(o) {
     if (g && g.text) {
       measure.font = `400 ${ds}px ${FONT}`;
       const ls = wrap(measure, tr(g.text) || '', dW), h = Math.max(1, ls.length) * dl + ds * 0.6;
-      // (a szöveg nem ereszkedik rá a képre: Patrik „nem kéne a képre rámenjen”; utána jön, cikcakkban)
+      // (a szöveg nem ereszkedik rá a képre: Patrik „nem kéne a képre rámenjen”; utána jön)
       const fx = g.fx === 'spread' ? null : (g.fx || FX[fxI++ % FX.length]);
       if (!prevText) y -= G - Gt;                                                  // az előző kép utáni köz is kisebb
-      add(zig({ kind: 'desc', w: sW, dW, h, x: 0, lines: ls, ds, dl, spread: true, fx }, dW), h);
+      add(floaty({ kind: 'desc', w: sW, dW, h, x: 0, lines: ls, ds, dl, spread: true, fx }), h);
       prevText = true;
       return;
     }
     const a = g && g.aspect;
     let w = cvW, h = a ? cvW / a : cvH;
     if (h > vh * 0.7) { h = vh * 0.7; w = a ? h * a : cvW * h / cvH; }
-    add(zig({ kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true }, w), h);
+    add(floaty({ kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true }), h);
     prevText = false;
   };
   full.forEach(g => { big(g); y += prevText ? Gt : G; });
@@ -313,6 +313,7 @@ export function drumSkipIntro() { morphT = 99; }                         // újr
 export function drumClose() { closeT = 0; }
 // a kivezetés nagy szövege összeállt-e már (és eltelt-e utána egy lélegzetnyi idő): a pillek csak ezután hullanak le
 let outroT = 0;
+let floatT = 0;                                   // a lebegés ideje
 export const drumOutroReady = () => outroT > 0.35;                              // Vissza: összecsukódás
 
 function texFromCanvas(cv) {
@@ -709,6 +710,7 @@ export function updateDrum(dt, s, closing) {
   let spread = 0, words = 0;
   items.forEach(o => { if (o.it.flat) { words++; spread = Math.max(spread, o.spV === undefined ? 1 : o.spV); } });
   outroT = words && spread < 0.02 && !closing ? outroT + dt : 0;
+  floatT += dt;
   items.forEach(o => {
     const it = o.it;
     const u = s - it.yc;
@@ -763,16 +765,15 @@ export function updateDrum(dt, s, closing) {
         if (!it.of) im0.spV += (tt - im0.spV) * Math.min(1, dt * 10);
         sp = im0.x * im0.sx * im0.spV;
       }
-      // cikcakk: a saját oldaláról (zig) hullámban jön be középre, és oda is távozik; közben a külső széle hátrafordul
-      // (térben kifordul oldalra), középen egyenesen, szemből áll. Az oldalra kitérés a képernyő közepétől mérve
-      // koszinuszos (középen sima, nincs törés), a képernyő szélén teljes.
-      let zx = 0, zz = 0;
-      if (it.zig) {
-        const ph = clamp(u / (vh * 0.68), -1, 1), e = (1 - Math.cos(Math.PI * ph)) / 2;
-        zx = it.zig * it.zx * e; zz = -vh * 0.08 * e;
-        o.holder.rotation.y = it.zig * 0.32 * e;
+      // lebegés: lassú (7–11 mp-es), kicsi elmozdulás és dőlés, elemenként más ütemben; mozgáscsökkentésnél nincs
+      let fx = 0, fy = 0;
+      if (it.fl && !reduced) {
+        const f = it.fl, T = floatT;
+        fx = 5 * Math.sin(T * 0.62 + f[0]); fy = 4 * Math.sin(T * 0.83 + f[1]);
+        o.holder.rotation.y = 0.022 * Math.sin(T * 0.55 + f[2]);
+        o.holder.rotation.x = 0.016 * Math.sin(T * 0.71 + f[3]);
       }
-      o.holder.position.set((it.x + sp + zx) * k, 0, zz * k);
+      o.holder.position.set((it.x + sp + fx) * k, fy * k, 0);
       let a = ca;
       if (it.of) {                                   // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
