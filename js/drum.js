@@ -286,9 +286,22 @@ function clipped(mat, bias) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.uClip = clipU.uClip; sh.uniforms.uClipR = clipU.uClipR;
     if (bias) {
-      sh.uniforms.uBias = bias;
-      sh.fragmentShader = 'uniform float uBias;\n' + sh.fragmentShader.replace('#include <map_fragment>',
-        THREE.ShaderChunk.map_fragment.replace('texture2D( map, vUv )', 'texture2D( map, vUv, uBias )'));
+      // frost: valódi, sima elmosás (16 minta spirálban, Gauss-súlyozva, kicsit kicsinyített mip-szintről); a csak
+      // mip-szinttel elmosott kép kockás, „pixeles” lett (Patrik: „direkt ennyire pixeles a háttér?”). Videón is működik.
+      sh.uniforms.uBias = bias.b; sh.uniforms.uBlur = bias.r;
+      sh.fragmentShader = 'uniform float uBias;\nuniform vec2 uBlur;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+        THREE.ShaderChunk.map_fragment.replace('vec4 sampledDiffuseColor = texture2D( map, vUv );', `vec4 sampledDiffuseColor;
+        if (uBlur.x < 1e-5) sampledDiffuseColor = texture2D( map, vUv );
+        else {
+          vec4 acc = vec4(0.0); float wsum = 0.0;
+          for (int i = 0; i < 16; i++) {
+            float fi = float(i) + 0.5, rr = sqrt(fi / 16.0), an = fi * 2.39996;
+            vec2 o = vec2(cos(an), sin(an)) * rr;
+            float w = exp(-2.0 * rr * rr);
+            acc += texture2D( map, vUv + o * uBlur, uBias ) * w; wsum += w;
+          }
+          sampledDiffuseColor = acc / wsum;
+        }`));
     }
     sh.fragmentShader = 'uniform vec4 uClip;\nuniform float uClipR;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
       vec2 cq = abs(gl_FragCoord.xy - uClip.xy) - uClip.zw + uClipR;
@@ -325,7 +338,7 @@ function makeItem(it, k) {
   const geo = new THREE.PlaneGeometry(it.w * k, it.h * k, 1, it.flat ? 1 : Math.max(24, Math.min(96, Math.round(it.h / 10))));
   const o = { it, geo, base: geo.attributes.position.array.slice(), holder: new THREE.Group(), lastU: NaN, mats: [], texs: [], played: false };
   group.add(o.holder);
-  o.bias = { value: 0 };                                // a kép frostja (a ráereszkedő szöveg alatt)
+  o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() } };   // a kép frostja (a ráereszkedő szöveg alatt): mip-eltolás, elmosás sugara
   const add = (mat, z, order, geom) => {
     if (!it.flat) clipped(mat, it.kind === 'img' ? o.bias : null);   // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
     const m = onLayer(new THREE.Mesh(geom || o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
@@ -706,7 +719,13 @@ export function updateDrum(dt, s, closing) {
       }
       o.holder.position.set((it.x + sp) * k, 0, it.pairText ? -Zd * pr : it.pairImg ? Zd * pr : 0);
       let a = ca;
-      if (it.pairText) { o.bias.value = 3.2 * pr; a = ca * (1 - 0.5 * pr); }    // a szöveg alatt: frost és sötétebb (38%-on a világos képrészeken gyenge volt a kontraszt)
+      if (it.pairText) {                             // a szöveg alatt: frost és sötétebb (38%-on a világos képrészeken gyenge volt a kontraszt)
+        // a minták egy elmosottabb mip-szintről jönnek, hogy összeérjenek (1,6-on a minták között halvány, ismétlődő
+        // kontúrok, „visszhangok” látszottak)
+        const R = 18 * pr;                             // az elmosás sugara (px)
+        o.bias.b.value = 3.0 * pr; o.bias.r.value.set(R / it.w, R / it.h);
+        a = ca * (1 - 0.5 * pr);
+      }
       if (it.of) {                                   // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
         const over = hov && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
