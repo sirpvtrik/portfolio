@@ -410,7 +410,8 @@ function makeItem(it, k) {
       if (!pa) return;
       const liq = !!S.pjLiquid; tt += dt;
       words.forEach((wd, j) => {
-        const pl = ease(clamp(p * 1.35 - 0.35 * (nl > 1 ? wd.line / (nl - 1) : 0), 0, 1));
+        const li = o.up ? nl - 1 - wd.line : wd.line;                  // felfelé kimenet a felső sorok nyúlnak szét előbb
+        const pl = ease(clamp(p * 1.35 - 0.35 * (nl > 1 ? li / (nl - 1) : 0), 0, 1));
         const xc = lerp(wd.xs, wd.xa, pl) + wd.w / 2;                     // a szó közepe
         if (dt > 0 && wd.x === wd.x) { const v = (xc - wd.x) / dt; wd.vx += (v - wd.vx) * (1 - Math.exp(-14 * dt)); } else wd.vx = 0;
         wd.x = xc;
@@ -427,7 +428,7 @@ function makeItem(it, k) {
         o.base[j * 12 + 7] = o.base[j * 12 + 10] = ym - hh + wave * k;
         // fény: széthúzva sötétebb, a helyére érve felgyullad (fényudvar), majd megnyugszik
         const a = 0.42 + 0.58 * pl;
-        const flash = Math.exp(-Math.pow((pl - 0.86) / 0.16, 2)) * (pl > 0.02 ? 1 : 0);
+        const flash = o.up ? 0 : Math.exp(-Math.pow((pl - 0.86) / 0.16, 2)) * (pl > 0.02 ? 1 : 0);
         for (let v = 0; v < 4; v++) { ca.array[j * 16 + v * 4 + 3] = a; ga.array[j * 16 + v * 4 + 3] = flash * 0.55; }
       });
       pa.needsUpdate = true; ca.needsUpdate = true; ga.needsUpdate = true; o.lastU = NaN;
@@ -632,7 +633,11 @@ export function updateDrum(dt, s, closing) {
     if (it.spread) {                                 // a leírás szavai felfelé jövet, a közép alatt állnak össze
       // hosszabb úton áll össze (ahogy beér, a középig), és időben simítva követi a görgetést (Patrik: „kicsit gyorsan
       // megy össze … nem ilyen smooth”; korábban a közép alatti ~0,34 képernyőnyin, a görgetéshez kötve)
-      const pt = u >= -vh * 0.02 ? 1 : 1 - THREE.MathUtils.smoothstep(-u, vh * 0.02, vh * 0.52);
+      // felfelé kimenet is újra szétnyúlik (Patrik: „ha tovább görgetjük felfelé, egy ponton szétnyúlhat”): a képernyő
+      // felső negyedétől, mire kimegy; ilyenkor a felső sorok előbb (o.up), és nincs felvillanás
+      const pt = u >= 0 ? 1 - THREE.MathUtils.smoothstep(u, vh * 0.2, vh * 0.52)
+        : (u >= -vh * 0.02 ? 1 : 1 - THREE.MathUtils.smoothstep(-u, vh * 0.02, vh * 0.52));
+      o.up = u > 0;
       o.pv = o.pv === undefined ? pt : o.pv + (pt - o.pv) * (1 - Math.exp(-5 * dt));
       if (Math.abs(o.pv - pt) < 0.001) o.pv = pt;
       if (Math.abs(o.pv - o.p) > 0.0005 || (o.settling && o.settling())) { o.p = o.pv; o.setP ? o.setP(o.p, dt) : o.redraw(); }
