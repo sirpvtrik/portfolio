@@ -635,11 +635,14 @@ export function updateDrum(dt, s, closing) {
       // megy össze … nem ilyen smooth”; korábban a közép alatti ~0,34 képernyőnyin, a görgetéshez kötve)
       // felfelé kimenet is újra szétnyúlik (Patrik: „ha tovább görgetjük felfelé, egy ponton szétnyúlhat”): a képernyő
       // felső negyedétől, mire kimegy; ilyenkor a felső sorok előbb (o.up), és nincs felvillanás
-      const pt = u >= 0 ? 1 - THREE.MathUtils.smoothstep(u, vh * 0.2, vh * 0.52)
+      const pt = u >= 0 ? 1 - THREE.MathUtils.smoothstep(u, vh * 0.3, vh * 0.6)
         : (u >= -vh * 0.02 ? 1 : 1 - THREE.MathUtils.smoothstep(-u, vh * 0.02, vh * 0.52));
-      o.up = u > 0;
       o.pv = o.pv === undefined ? pt : o.pv + (pt - o.pv) * (1 - Math.exp(-5 * dt));
       if (Math.abs(o.pv - pt) < 0.001) o.pv = pt;
+      // a sorok sorrendje (fent kifelé a felső sorok előbb) csak teljesen összeállt vagy teljesen széthúzott állapotban
+      // válthat: korábban a közepén azonnal megfordult, és a simítás miatt még félig összeállt felső sorok szétugrottak
+      // (Patrik: „ugrik a szöveg … összemegy, majd szétugrik az első sorok”)
+      if (o.up === undefined || o.pv >= 0.999 || o.pv <= 0.001) o.up = u > 0;
       if (Math.abs(o.pv - o.p) > 0.0005 || (o.settling && o.settling())) { o.p = o.pv; o.setP ? o.setP(o.p, dt) : o.redraw(); }
     }
     const vis = Math.abs(u) - it.h / 2 < lim && ca > 0.002;
