@@ -99,7 +99,13 @@ export function drumLayout(o) {
   const add = (it, h) => { it.yc = y + h / 2; items.push(it); y += h; };
   // a képek közti szövegek is széthúzva jönnek, mint a bevezető (Patrik: „ne álljanak egyben”); { text, fx } a config-ban
   // más megjelenést kérhet (setFx): 'light' olvasófény, 'focus' élesre álló szavak, 'rise' alulról felúszó sorok
-  if (cover) { add({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }, cvH); y += G; }
+  // ahol nincs köztük szöveg, a képek is annyira vannak egymástól, mint a szöveg és a kép (Gt; Patrik: „ahol nincsenek
+  // szövegek, ott a képek sokkal közelebb lehetnek egymáshoz”, „az a táv legyen, mint a szöveg és a képek fölött”;
+  // előtte G, ~0,12 képernyő)
+  const Gi = Gt;
+  let lastGap = 0;
+  const gap = v => { y += v; lastGap = v; };
+  if (cover) { add({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }, cvH); gap(Gi); }
   // nagy kép (detail.full / detail.after): a borító szélességében; aspect esetén a saját arányában (a borító arányára vágva
   // a széléhez közeli szöveg levágódna, pl. a Kurwa catalog képén); { src, video, loop }: videó (pl. GIF-ből), loop: ismétlődik
   const big = g => {
@@ -109,7 +115,7 @@ export function drumLayout(o) {
       const ls = wrap(measure, tr(g.text) || '', dW), h = Math.max(1, ls.length) * dl + ds * 0.6;
       // (a szöveg nem ereszkedik rá a képre: Patrik „nem kéne a képre rámenjen”; utána jön)
       const fx = g.fx && g.fx !== 'spread' ? g.fx : null;
-      if (!prevText) y -= G - Gt;                                                  // az előző kép utáni köz is kisebb
+      if (!prevText) y += Gt - lastGap;                                            // az előző kép után is Gt a köz
       add({ kind: 'desc', w: sW, dW, h, x: 0, lines: ls, ds, dl, spread: true, fx }, h);
       prevText = true;
       return;
@@ -120,7 +126,7 @@ export function drumLayout(o) {
     add({ kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true }, h);
     prevText = false;
   };
-  full.forEach(g => { big(g); y += prevText ? Gt : G; });
+  full.forEach(g => { big(g); gap(prevText ? Gt : Gi); });
   // a fajta neve a kép alatt, balra igazítva (Patrik: a név a projekt lényege, mindig látsszon; kicsi, 70%-os fehér, a kép
   // fölé vitt kurzorra kivilágosodik); a képpel együtt gördül és hajlik
   const named = gallery.some(g => g && g.name);
@@ -161,7 +167,7 @@ export function drumLayout(o) {
   });
   if (rows) y = rowTop[rows - 1] + rowCh(rows - 1) + (named ? nGap + nH : 0);
   if (rows) prevText = false;                                                       // a galéria után már kép jön
-  after.forEach(g => { y += prevText ? Gt : G; big(g); });                                      // képek a galéria után (detail.after)
+  after.forEach(g => { gap(prevText ? Gt : Gi); big(g); });                                      // képek a galéria után (detail.after)
   const lastBottom = y;
   // KIVEZETÉS (Patrik, Figma: Desktop – 18): a galéria után továbbgörgetve „elhagyjuk a pillt”: az üvegtest felfelé
   // kigördül a képből (sExit-től a görgetéssel együtt megy), alatta a nagy szöveg jön fel szavanként széthúzva, és
