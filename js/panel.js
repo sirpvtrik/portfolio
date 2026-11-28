@@ -23,6 +23,7 @@ function applySettings() {
   document.getElementById('c-real').checked = S.realGlass;
   document.getElementById('c-pjtext').checked = S.pjTextStill;
   document.getElementById('c-pjlight').checked = S.pjLight;
+  document.getElementById('c-pjliquid').checked = S.pjLiquid;
   requestGeoRebuild();
   requestCardRebuild();                       // a projekt-kártyák (a galéria is) ugyanazt a peremet kapják
   document.getElementById('c-bpm').checked = S.bpmSync;
@@ -40,7 +41,8 @@ document.getElementById('c-bpm').addEventListener('change', e => { S.bpmSync = e
 document.getElementById('c-glow').addEventListener('change', e => { S.glow = e.target.checked; applySettings(); });
 document.getElementById('c-real').addEventListener('change', e => { S.realGlass = e.target.checked; applySettings(); });
 document.getElementById('c-pjtext').addEventListener('change', e => { S.pjTextStill = e.target.checked; });
-document.getElementById('c-pjlight').addEventListener('change', e => { S.pjLight = e.target.checked; });   // kockánként olvassa   // kockánként olvassa, nem kell újraépíteni
+document.getElementById('c-pjlight').addEventListener('change', e => { S.pjLight = e.target.checked; });
+document.getElementById('c-pjliquid').addEventListener('change', e => { S.pjLiquid = e.target.checked; });   // kockánként olvassa
 [0, 1, 2].forEach(v => document.getElementById('ws-' + v).addEventListener('click', () => { S.wstyle = v; applySettings(); }));
 [0, 1, 2].forEach(v => document.getElementById('pm-' + v).addEventListener('click', () => { S.pjMode = v; applySettings(); }));   // nyitott projektnél azonnal átépül
 document.getElementById('reset').addEventListener('click', () => { Object.assign(S, DEFAULTS); applySettings(); });

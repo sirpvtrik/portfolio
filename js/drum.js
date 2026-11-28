@@ -281,9 +281,9 @@ function makeItem(it, k) {
   const geo = new THREE.PlaneGeometry(it.w * k, it.h * k, 1, it.flat ? 1 : Math.max(24, Math.min(96, Math.round(it.h / 10))));
   const o = { it, geo, base: geo.attributes.position.array.slice(), holder: new THREE.Group(), lastU: NaN, mats: [], texs: [], played: false };
   group.add(o.holder);
-  const add = (mat, z, order) => {
+  const add = (mat, z, order, geom) => {
     if (!it.flat) clipped(mat);                      // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
-    const m = onLayer(new THREE.Mesh(o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
+    const m = onLayer(new THREE.Mesh(geom || o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
     o.holder.add(m); o.mats.push(mat);
   };
   if (it.video) {
@@ -316,66 +316,114 @@ function makeItem(it, k) {
   } else if (it.kind === 'desc' && it.spread) {
     // Széthúzott bekezdés (Patrik: „kicsit gyorsan megy össze … nem ilyen smooth”, „kicsit homályos”): a szavakat egyszer,
     // nagy felbontásban egy vászonra rajzoljuk (az összeállt helyükön), és minden szó külön kis lap; összeálláskor csak a
-    // lapok x-e és átlátszósága változik. Korábban a bekezdést minden mozdulatnál újra kellett rajzolni és feltölteni
-    // (ettől rángatott), és emiatt csak 1×-es felbontású volt (ettől volt homályos).
+    // lapok helye, mérete és fényessége változik. Korábban a bekezdést minden mozdulatnál újra kellett rajzolni és
+    // feltölteni (ettől rángatott), és emiatt csak 1×-es felbontású volt (ettől volt homályos).
+    // Fény (Patrik: „fényt … is beletenném”): széthúzva a szavak sötétebbek; ahogy beérnek a helyükre, egyenként
+    // felgyulladnak: egy második, fényudvaros vászon (`glow`) additívan, szavanként adagolva villan fel, majd megnyugszik.
+    // Folyékonyság (teszt, Glass panel „Szöveg: folyékony”, S.pjLiquid): mozgás közben a szavak a mozgás irányában
+    // megnyúlnak, mint egy csepp, és széthúzva enyhén hullámzanak; a helyükre érve kisimulnak.
     geo.dispose();
     o.geo = new THREE.BufferGeometry();
-    const qd = Math.min(2 * (window.devicePixelRatio || 1), 4096 / Math.max(1, it.w), 4096 / Math.max(1, it.h));
-    const cv = document.createElement('canvas'); cv.width = Math.round(it.w * qd); cv.height = Math.round(it.h * qd);
-    const tex = textTex(texFromCanvas(cv)), g = cv.getContext('2d');
-    let words = [], nl = 1, mg = 0;
+    const gGeo = new THREE.BufferGeometry();
+    const cv = document.createElement('canvas'), gv = document.createElement('canvas');
+    const tex = textTex(texFromCanvas(cv)), gtex = textTex(texFromCanvas(gv)), g = cv.getContext('2d'), gg = gv.getContext('2d');
+    let words = [], nl = 1, mg = 0, ly = 0;
     o.layoutWords = () => {
-      g.clearRect(0, 0, cv.width, cv.height);
-      g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#f2f2f2';
-      g.font = `400 ${it.ds * qd}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = '0px';
-      const W = it.w, sp = g.measureText(' ').width / qd, pad = 2;
-      words = []; nl = it.lines.length; mg = sp * 0.45;
+      // 1) mérés és elrendezés (a bekezdésben: széthúzva xs, összeállva xa)
+      g.font = `400 ${it.ds}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = '0px';
+      const W = it.w, sp = g.measureText(' ').width, pad = 2;
+      words = []; nl = it.lines.length; mg = Math.max(sp * 0.45, it.ds * 0.6); ly = it.ds * 0.3;
       it.lines.forEach((l, i) => {
-        const ws = l.split(' ').filter(Boolean), wd = ws.map(w => g.measureText(w).width / qd);
+        const ws = l.split(' ').filter(Boolean), wd = ws.map(w => g.measureText(w).width);
         const sum = wd.reduce((a, b) => a + b, 0), tot = sum + sp * (ws.length - 1);
         const gap = ws.length > 1 ? (W - 2 * pad - sum) / (ws.length - 1) : 0;
         let xa = (W - tot) / 2, xs = ws.length > 1 ? pad : xa;
-        const top = i * it.dl, y = top + it.ds * 1.05;
+        const top = i * it.dl;
         ws.forEach((w, j) => {
-          g.fillText(w, xa * qd, y * qd);
-          words.push({ xa, xs, w: wd[j], line: i, top, bot: Math.min(it.h, top + it.dl) });
+          words.push({ t: w, xa, xs, w: wd[j], line: i, top: top - ly / 2, bot: top + it.dl + ly / 2, x: NaN, vx: 0, sx: 1, ph: Math.random() * 6.28 });
           xa += wd[j] + sp; xs += wd[j] + gap;
         });
       });
-      const n = words.length, pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), col = new Float32Array(n * 16), idx = [];
+      // 2) a vásznon a szavak külön helyen, egymástól távol (a fényudvar és a nyúlás miatt nagyobb lapok ne vágjanak bele
+      //    a szomszéd szóba)
+      const rowH = it.dl + ly, AW = Math.max(64, Math.min(W, 1400));
+      let cx = 0, row = 0;
+      words.forEach(wd => {
+        const bw = wd.w + 2 * mg;
+        if (cx + bw > AW && cx > 0) { cx = 0; row++; }
+        wd.ax = cx; wd.ay = row * rowH; cx += bw + 2;
+      });
+      const AH = (row + 1) * rowH;
+      const qd = Math.min(2 * (window.devicePixelRatio || 1), 4096 / AW, 4096 / AH);
+      const nw = Math.round(AW * qd), nh = Math.round(AH * qd);
+      if (nw !== cv.width || nh !== cv.height) {
+        [cv, gv].forEach(c => { c.width = nw; c.height = nh; });
+        tex.dispose(); gtex.dispose();                                    // új méret: a GPU-n újra kell foglalni (WebGL2 texStorage)
+      }
+      [g, gg].forEach(c => {
+        c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+        c.font = `400 ${it.ds * qd}px ${FONT}`; if ('letterSpacing' in c) c.letterSpacing = '0px';
+      });
+      g.fillStyle = '#f2f2f2';
+      gg.fillStyle = '#ffffff'; gg.shadowColor = 'rgba(255,255,255,0.95)'; gg.shadowBlur = it.ds * 0.55 * qd;
+      words.forEach(wd => {
+        const x = (wd.ax + mg) * qd, y = (wd.ay + ly / 2 + it.ds * 1.05) * qd;
+        g.fillText(wd.t, x, y);
+        gg.fillText(wd.t, x, y); gg.fillText(wd.t, x, y);                // kétszer: erősebb fényudvar
+      });
+      const n = words.length, pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), col = new Float32Array(n * 16), gcol = new Float32Array(n * 16), idx = [];
       words.forEach((wd, j) => {
-        const u0 = (wd.xa - mg) / W, u1 = (wd.xa + wd.w + mg) / W, v0 = 1 - wd.top / it.h, v1 = 1 - wd.bot / it.h;
-        const y0 = (it.h / 2 - wd.top) * k, y1 = (it.h / 2 - wd.bot) * k;
-        pos.set([0, y0, 0, 0, y0, 0, 0, y1, 0, 0, y1, 0], j * 12);
+        const u0 = wd.ax / AW, u1 = (wd.ax + wd.w + 2 * mg) / AW, v0 = 1 - wd.ay / AH, v1 = 1 - (wd.ay + rowH) / AH;
+        wd.y0 = (it.h / 2 - wd.top) * k; wd.y1 = (it.h / 2 - wd.bot) * k;
+        pos.set([0, wd.y0, 0, 0, wd.y0, 0, 0, wd.y1, 0, 0, wd.y1, 0], j * 12);
         uv.set([u0, v0, u1, v0, u0, v1, u1, v1], j * 8);
-        col.fill(1, j * 16, j * 16 + 16);
+        col.fill(1, j * 16, j * 16 + 16); gcol.fill(0, j * 16, j * 16 + 16);
         const b = j * 4; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
       });
-      o.geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      o.geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-      o.geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
-      o.geo.setIndex(idx);
+      const pa = new THREE.BufferAttribute(pos, 3), ua = new THREE.BufferAttribute(uv, 2);
+      o.geo.setAttribute('position', pa); o.geo.setAttribute('uv', ua);
+      o.geo.setAttribute('color', new THREE.BufferAttribute(col, 4)); o.geo.setIndex(idx);
+      gGeo.setAttribute('position', pa); gGeo.setAttribute('uv', ua);           // közös hely, saját (fény-)szín
+      gGeo.setAttribute('color', new THREE.BufferAttribute(gcol, 4)); gGeo.setIndex(idx);
       o.base = pos.slice(); o.lastU = NaN;
-      tex.needsUpdate = true;
+      tex.needsUpdate = true; gtex.needsUpdate = true;
     };
-    // p: 0 = széthúzva, 1 = összeállt; az alsó sorok kicsit később
-    o.setP = p => {
-      const pa = o.geo.attributes.position, ca = o.geo.attributes.color;
+    // p: 0 = széthúzva, 1 = összeállt (az alsó sorok kicsit később); dt: a folyékonysághoz (sebesség, hullámzás)
+    let tt = 0;
+    o.setP = (p, dt = 0) => {
+      const pa = o.geo.attributes.position, ca = o.geo.attributes.color, ga = gGeo.attributes.color;
       if (!pa) return;
+      const liq = !!S.pjLiquid; tt += dt;
       words.forEach((wd, j) => {
         const pl = ease(clamp(p * 1.35 - 0.35 * (nl > 1 ? wd.line / (nl - 1) : 0), 0, 1));
-        const x0 = (lerp(wd.xs, wd.xa, pl) - mg - it.w / 2) * k, x1 = x0 + (wd.w + 2 * mg) * k;
+        const xc = lerp(wd.xs, wd.xa, pl) + wd.w / 2;                     // a szó közepe
+        if (dt > 0 && wd.x === wd.x) { const v = (xc - wd.x) / dt; wd.vx += (v - wd.vx) * (1 - Math.exp(-14 * dt)); } else wd.vx = 0;
+        wd.x = xc;
+        // folyékony: a mozgás irányában megnyúlik (mint a kurzor cseppje), függőlegesen kicsit összehúzódik; széthúzva hullámzik
+        const st = liq ? Math.min(0.2, Math.abs(wd.vx) / 2600) * (1 - pl) : 0;   // visszafogottan (erősebben egymásra csúsztak a szavak), a helyéhez közeledve elfogy
+        wd.sx += ((1 + st) - wd.sx) * (dt > 0 ? 1 - Math.exp(-12 * dt) : 1);
+        const sx = wd.sx, sy = 1 / Math.sqrt(sx);
+        const half = (wd.w / 2 + mg) * sx, lead = liq ? Math.sign(wd.vx) * (sx - 1) * wd.w * 0.12 : 0;   // a vége lemarad, mint egy csepp
+        const x0 = (xc - half - lead - it.w / 2) * k, x1 = (xc + half - lead - it.w / 2) * k;
         pa.array[j * 12] = pa.array[j * 12 + 6] = x0; pa.array[j * 12 + 3] = pa.array[j * 12 + 9] = x1;
-        const a = 0.75 + 0.25 * pl;
-        for (let v = 0; v < 4; v++) ca.array[j * 16 + v * 4 + 3] = a;
+        const wave = liq ? (1 - pl) * it.ds * 0.22 * Math.sin(tt * 1.6 + wd.ph + wd.xa * 0.012) : 0;
+        const ym = (wd.y0 + wd.y1) / 2, hh = (wd.y0 - wd.y1) / 2 * sy;
+        o.base[j * 12 + 1] = o.base[j * 12 + 4] = ym + hh + wave * k;
+        o.base[j * 12 + 7] = o.base[j * 12 + 10] = ym - hh + wave * k;
+        // fény: széthúzva sötétebb, a helyére érve felgyullad (fényudvar), majd megnyugszik
+        const a = 0.42 + 0.58 * pl;
+        const flash = Math.exp(-Math.pow((pl - 0.86) / 0.16, 2)) * (pl > 0.02 ? 1 : 0);
+        for (let v = 0; v < 4; v++) { ca.array[j * 16 + v * 4 + 3] = a; ga.array[j * 16 + v * 4 + 3] = flash * 0.55; }
       });
-      pa.needsUpdate = true; ca.needsUpdate = true;
+      pa.needsUpdate = true; ca.needsUpdate = true; ga.needsUpdate = true; o.lastU = NaN;
     };
     o.p = 0;
+    o.settling = () => !!S.pjLiquid && o.p < 0.999;                     // hullámzás: a széthúzott szöveg kockánként frissül
     o.redraw = () => { o.layoutWords(); o.setP(o.p); };   // a betű betöltése után újra
     o.redraw();
     add(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, vertexColors: true }), 0, 1);
-    o.texs.push(tex);
+    add(new THREE.MeshBasicMaterial({ map: gtex, transparent: true, depthWrite: false, vertexColors: true, blending: THREE.AdditiveBlending }), 0.01, 2, gGeo);
+    o.texs.push(tex, gtex); o.extraGeo = gGeo;
   } else {
     const cv = document.createElement('canvas'); cv.width = Math.round(it.w * q); cv.height = Math.round(it.h * q);
     const tex = texFromCanvas(cv);
@@ -572,7 +620,7 @@ export function updateDrum(dt, s, closing) {
       const pt = u >= -vh * 0.02 ? 1 : 1 - THREE.MathUtils.smoothstep(-u, vh * 0.02, vh * 0.52);
       o.pv = o.pv === undefined ? pt : o.pv + (pt - o.pv) * (1 - Math.exp(-5 * dt));
       if (Math.abs(o.pv - pt) < 0.001) o.pv = pt;
-      if (Math.abs(o.pv - o.p) > 0.0005) { o.p = o.pv; o.setP ? o.setP(o.p) : o.redraw(); }
+      if (Math.abs(o.pv - o.p) > 0.0005 || (o.settling && o.settling())) { o.p = o.pv; o.setP ? o.setP(o.p, dt) : o.redraw(); }
     }
     const vis = Math.abs(u) - it.h / 2 < lim && ca > 0.002;
     o.holder.visible = vis;
@@ -621,7 +669,7 @@ export function updateDrum(dt, s, closing) {
 export function disposeDrum() {
   items.forEach(o => {
     if (o.video) { o.video.pause(); o.video.removeAttribute('src'); o.video.load(); o.video.remove(); }
-    o.geo.dispose(); o.mats.forEach(m => m.dispose()); o.texs.forEach(t => t.dispose());
+    o.geo.dispose(); if (o.extraGeo) o.extraGeo.dispose(); o.mats.forEach(m => m.dispose()); o.texs.forEach(t => t.dispose());
   });
   if (body) { body.geo.dispose(); body.mat.dispose(); body.bmat.dispose(); if (body.tint) { body.tint.mesh.geometry.dispose(); body.tint.mat.dispose(); } }
   items = []; body = null; DL = null; group = null;
