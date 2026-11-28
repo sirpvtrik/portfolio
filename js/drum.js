@@ -635,7 +635,7 @@ export function updateDrum(dt, s, closing) {
       // megy össze … nem ilyen smooth”; korábban a közép alatti ~0,34 képernyőnyin, a görgetéshez kötve)
       // felfelé kimenet is újra szétnyúlik (Patrik: „ha tovább görgetjük felfelé, egy ponton szétnyúlhat”): a képernyő
       // felső negyedétől, mire kimegy; ilyenkor a felső sorok előbb (o.up), és nincs felvillanás
-      const pt = u >= 0 ? 1 - THREE.MathUtils.smoothstep(u, vh * 0.3, vh * 0.6)
+      const pt = u >= 0 ? 1 - THREE.MathUtils.smoothstep(u, vh * 0.16, vh * 0.46)   // Patrik: 0,3-tól „kicsit későn nyílik szét”
         : (u >= -vh * 0.02 ? 1 : 1 - THREE.MathUtils.smoothstep(-u, vh * 0.02, vh * 0.52));
       o.pv = o.pv === undefined ? pt : o.pv + (pt - o.pv) * (1 - Math.exp(-5 * dt));
       if (Math.abs(o.pv - pt) < 0.001) o.pv = pt;
