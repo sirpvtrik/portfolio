@@ -84,6 +84,9 @@ export function drumLayout(o) {
   if (ch > vh * (mob ? 0.62 : 0.66)) { ch = vh * (mob ? 0.62 : 0.66); cw = ch * 443 / 627; }
   const radius = (mob ? 14 : 20 * f);
   const G = Math.max(64, vh * 0.12), Gr = mob ? Math.max(28, vh * 0.04) : Math.max(24, 36 * f);   // szakaszok és galéria-sorok köze
+  // a képek közé tett szöveg-blokkok előtt és után kisebb köz (Patrik: „legyen kisebb a köz a kép és a szövegek között”)
+  const Gt = Math.max(36, G * 0.45);
+  let prevText = false;
   // a pálya: középen sík (±A), a széleken r sugarú ívben felénk hajlik (a kilépő képek kiszélesednek, szétnyílnak)
   const A = vh * 0.26, Rc = vh * 0.36;
   const items = [];
@@ -102,15 +105,18 @@ export function drumLayout(o) {
     if (g && g.text) {
       measure.font = `400 ${ds}px ${FONT}`;
       const ls = wrap(measure, tr(g.text) || '', dW), h = Math.max(1, ls.length) * dl + ds * 0.6;
+      if (!prevText) y -= G - Gt;                                                  // az előző kép utáni köz is kisebb
       add({ kind: 'desc', w: sW, dW, h, x: 0, lines: ls, ds, dl, spread: true }, h);
+      prevText = true;
       return;
     }
     const a = g && g.aspect;
     let w = cvW, h = a ? cvW / a : cvH;
     if (h > vh * 0.7) { h = vh * 0.7; w = a ? h * a : cvW * h / cvH; }
     add({ kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius }, h);
+    prevText = false;
   };
-  full.forEach(g => { big(g); y += G; });
+  full.forEach(g => { big(g); y += prevText ? Gt : G; });
   // a fajta neve a kép alatt, balra igazítva (Patrik: a név a projekt lényege, mindig látsszon; kicsi, 70%-os fehér, a kép
   // fölé vitt kurzorra kivilágosodik); a képpel együtt gördül és hajlik
   const named = gallery.some(g => g && g.name);
@@ -150,7 +156,8 @@ export function drumLayout(o) {
     }
   });
   if (rows) y = rowTop[rows - 1] + rowCh(rows - 1) + (named ? nGap + nH : 0);
-  after.forEach(g => { y += G; big(g); });                                      // képek a galéria után (detail.after)
+  if (rows) prevText = false;                                                       // a galéria után már kép jön
+  after.forEach(g => { y += prevText ? Gt : G; big(g); });                                      // képek a galéria után (detail.after)
   const lastBottom = y;
   // KIVEZETÉS (Patrik, Figma: Desktop – 18): a galéria után továbbgörgetve „elhagyjuk a pillt”: az üvegtest felfelé
   // kigördül a képből (sExit-től a görgetéssel együtt megy), alatta a nagy szöveg jön fel szavanként széthúzva, és
