@@ -309,18 +309,7 @@ function clipped(mat, bias) {
           // sarkok kitöltődtek (Patrik: „a kép széléről lekerült a lekerekítés”)
           float sa = texture2D( map, vUv ).a;
           sampledDiffuseColor = vec4(acc.rgb / max(acc.a, 1e-3), sa);
-        }`) + `
-      // belépés: a kép felülről lefelé, folyékony, hullámzó szélű kitöltéssel jelenik meg, a front mentén vékony fénycsíkkal
-      if (uRev < 0.999) {
-        float ry = uRevF > 0.5 ? vUv.y : 1.0 - vUv.y;                       // 0 = a kép teteje
-        float e = uRev * 1.3 - 0.15 + 0.045 * sin(vUv.x * 7.0 + uRevT * 1.1) + 0.02 * sin(vUv.x * 19.0 - uRevT * 1.7);
-        float m = 1.0 - smoothstep(e - 0.03, e + 0.01, ry);
-        float front = exp(-pow((ry - e) / 0.016, 2.0)) * (1.0 - uRev);
-        diffuseColor.rgb += vec3(front * 0.6);
-        diffuseColor.a *= max(m, front * 0.8);
-      }`);
-      sh.uniforms.uRev = bias.rv; sh.uniforms.uRevT = bias.rt; sh.uniforms.uRevF = bias.rf;
-      sh.fragmentShader = 'uniform float uRev, uRevT, uRevF;\n' + sh.fragmentShader;
+        }`));
     }
     sh.fragmentShader = 'uniform vec4 uClip;\nuniform float uClipR;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
       vec2 cq = abs(gl_FragCoord.xy - uClip.xy) - uClip.zw + uClipR;
@@ -357,9 +346,8 @@ function makeItem(it, k) {
   const geo = new THREE.PlaneGeometry(it.w * k, it.h * k, 1, it.flat ? 1 : Math.max(24, Math.min(96, Math.round(it.h / 10))));
   const o = { it, geo, base: geo.attributes.position.array.slice(), holder: new THREE.Group(), lastU: NaN, mats: [], texs: [], played: false };
   group.add(o.holder);
-  // a kép frostja (a ráereszkedő szöveg alatt: mip-eltolás, elmosás sugara) és belépő kitöltése (rv: 0 → 1, rt: idő,
-  // rf: a videó UV-ja fordított)
-  o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() }, rv: { value: 1 }, rt: { value: 0 }, rf: { value: it.video ? 1 : 0 } };
+  // a kép frostja (a ráereszkedő szöveg alatt: mip-eltolás, elmosás sugara)
+  o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() } };
   const add = (mat, z, order, geom) => {
     if (!it.flat) clipped(mat, it.kind === 'img' ? o.bias : null);   // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
     const m = onLayer(new THREE.Mesh(geom || o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
@@ -805,10 +793,6 @@ export function updateDrum(dt, s, closing) {
       }
       o.holder.position.set((it.x + sp) * k, 0, it.pairImg ? Zd * pr : it.pairText ? -Zd * pr : 0);
       let a = ca;
-      if (it.big) {                                  // belépés: felülről lefelé folyékony kitöltés, ahogy a kép beér
-        o.bias.rv.value = u >= 0 ? 1 : THREE.MathUtils.smoothstep(u, -(vh * 0.5 + it.h * 0.45), -vh * 0.12);
-        o.bias.rt.value += dt;
-      }
       if (it.pairText) {                             // a szöveg alatt: frost és sötétebb (38%-on a világos képrészeken gyenge volt a kontraszt)
         // a minták egy elmosottabb mip-szintről jönnek, hogy összeérjenek (1,6-on a minták között halvány, ismétlődő
         // kontúrok, „visszhangok” látszottak)
