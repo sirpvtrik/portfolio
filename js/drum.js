@@ -440,7 +440,7 @@ function makeItem(it, k) {
       if (!pa) return;
       const liq = !!S.pjLiquid; tt += dt;
       words.forEach((wd, j) => {
-        const li = o.up ? nl - 1 - wd.line : wd.line;                  // felfelé kimenet a felső sorok nyúlnak szét előbb
+        const li = lerp(wd.line, nl - 1 - wd.line, o.dw || 0);          // lent az alsó, fent a felső sorok nyúlnak szét jobban
         const pl = ease(clamp(p * 1.35 - 0.35 * (nl > 1 ? li / (nl - 1) : 0), 0, 1));
         const xc = lerp(wd.xs, wd.xa, pl) + wd.w / 2;                     // a szó közepe
         if (dt > 0 && wd.x === wd.x) { const v = (xc - wd.x) / dt; wd.vx += (v - wd.vx) * (1 - Math.exp(-14 * dt)); } else wd.vx = 0;
@@ -458,7 +458,7 @@ function makeItem(it, k) {
         o.base[j * 12 + 7] = o.base[j * 12 + 10] = ym - hh + wave * k;
         // fény: széthúzva sötétebb, a helyére érve felgyullad (fényudvar), majd megnyugszik
         const a = 0.42 + 0.58 * pl;
-        const flash = o.up ? 0 : Math.exp(-Math.pow((pl - 0.86) / 0.16, 2)) * (pl > 0.02 ? 1 : 0);
+        const flash = (1 - (o.dw || 0)) * Math.exp(-Math.pow((pl - 0.86) / 0.16, 2)) * (pl > 0.02 ? 1 : 0);
         for (let v = 0; v < 4; v++) { ca.array[j * 16 + v * 4 + 3] = a; ga.array[j * 16 + v * 4 + 3] = flash * 0.55; }
       });
       pa.needsUpdate = true; ca.needsUpdate = true; ga.needsUpdate = true; o.lastU = NaN;
@@ -679,11 +679,14 @@ export function updateDrum(dt, s, closing) {
         : (u >= -vh * 0.02 ? 1 : 1 - THREE.MathUtils.smoothstep(-u, vh * 0.02, vh * 0.52));
       o.pv = o.pv === undefined ? pt : o.pv + (pt - o.pv) * (1 - Math.exp(-5 * dt));
       if (Math.abs(o.pv - pt) < 0.001) o.pv = pt;
-      // a sorok sorrendje (fent kifelé a felső sorok előbb) csak teljesen összeállt vagy teljesen széthúzott állapotban
-      // válthat: korábban a közepén azonnal megfordult, és a simítás miatt még félig összeállt felső sorok szétugrottak
-      // (Patrik: „ugrik a szöveg … összemegy, majd szétugrik az első sorok”)
-      if (o.up === undefined || o.pv >= 0.999 || o.pv <= 0.001) o.up = u > 0;
-      if (Math.abs(o.pv - o.p) > 0.0005 || (o.settling && o.settling())) { o.p = o.pv; o.setP ? o.setP(o.p, dt) : o.redraw(); }
+      // a sorok sorrendje: lent az alsó sorok nyílnak szét a legjobban, fent a felsők (a képernyő széléhez közelebbiek).
+      // Folytonosan, időben simítva fordul át a közép körül: egy kapcsoló a közepén azonnal megfordult, és a félig
+      // összeállt sorok szétugrottak (Patrik: „ugrik a szöveg”); a csak nyugalomban váltó kapcsoló pedig gyors görgetésnél
+      // beragadt, és lent is fordítva nyílt szét (Patrik: „ha lentről jön, fordítva nyíljanak szét”)
+      const dw = THREE.MathUtils.smoothstep(u, -vh * 0.12, vh * 0.12);
+      o.dw = o.dw === undefined ? dw : o.dw + (dw - o.dw) * (1 - Math.exp(-6 * dt));
+      if (Math.abs(o.dw - dw) < 0.001) o.dw = dw;
+      if (Math.abs(o.pv - o.p) > 0.0005 || Math.abs((o.dw || 0) - (o.dwP || 0)) > 0.001 || (o.settling && o.settling())) { o.dwP = o.dw; o.p = o.pv; o.setP ? o.setP(o.p, dt) : o.redraw(); }
     }
     const vis = Math.abs(u) - it.h / 2 < lim && ca > 0.002;
     o.holder.visible = vis;
