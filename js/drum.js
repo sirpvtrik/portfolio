@@ -23,14 +23,37 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const srcOf = g => (g && typeof g === 'object') ? g.src : g;
 
 const measure = document.createElement('canvas').getContext('2d');
+// Tördelés (Patrik: „tördelésre és az angolnál is figyeljünk, az »őket« nagyon kilóg”):
+// - a rövid névelők, kötőszavak nem maradnak a sor végén: nem törő szóközzel a következő szóhoz tapadnak (a szavas
+//   összeálló animációban együtt mozognak);
+// - az utolsó sor nem lehet egyetlen szó, és nem lehet nagyon rövid (fattyúsor): az előző sorból annyi szó jön le,
+//   hogy legalább két szó és a sorszélesség ~negyede legyen benne, de ne legyen hosszabb az előzőnél.
+const GLUE = new Set(['a', 'az', 'és', 's', 'egy', 'e', 'an', 'the', 'i', 'of', 'to', 'in', 'on', 'at', 'by', 'or', '&', '–', '—']);
+const NB = '\u00a0';
 function wrap(g, text, maxW) {
-  const lines = []; let line = '';
-  for (const w of text.split(' ')) {
-    const t = line ? line + ' ' + w : w;
-    if (g.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t;
+  const raw = String(text).split(' ').filter(Boolean), ws = [];
+  for (let i = 0; i < raw.length; i++) {
+    let w = raw[i];
+    while (i < raw.length - 1 && GLUE.has(raw[i].toLowerCase()) && w.length < 24) { w += NB + raw[++i]; if (!GLUE.has(raw[i].toLowerCase())) break; }
+    ws.push(w);
   }
-  if (line) lines.push(line);
-  return lines;
+  const W = t => g.measureText(t).width;
+  const lines = []; let line = [];
+  for (const w of ws) {
+    const t = line.concat(w).join(' ');
+    if (W(t) > maxW && line.length) { lines.push(line); line = [w]; } else line.push(w);
+  }
+  if (line.length) lines.push(line);
+  // fattyúsor: az utolsó sor kapjon szavakat az előzőből
+  for (let guard = 0; lines.length > 1 && guard < 8; guard++) {
+    const last = lines[lines.length - 1], prev = lines[lines.length - 2];
+    const short = last.length < 2 || W(last.join(' ')) < maxW * 0.25;
+    if (!short || prev.length < 3) break;
+    const cand = [prev[prev.length - 1]].concat(last);
+    if (W(cand.join(' ')) > maxW || W(cand.join(' ')) > W(prev.slice(0, -1).join(' '))) break;
+    lines[lines.length - 1] = cand; lines[lines.length - 2] = prev.slice(0, -1);
+  }
+  return lines.map(l => l.join(' '));
 }
 
 /* ---------- Elrendezés (px; y: lefelé, a tartalom tetejétől; yc: az elem közepe, s = yc-nél áll a képernyő közepén) ---------- */
