@@ -20,9 +20,6 @@ const FONT = "'Nohemi', Archivo, 'Helvetica Neue', Arial, sans-serif";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = x => x * x * (3 - 2 * x);
 const lerp = (a, b, t) => a + (b - a) * t;
-// lágy clamp: a és b között x, kívül a / b, a két sarkon w szélességben folytonos meredekséggel (nincs sebességugrás)
-const rampS = (t, w) => t <= -w ? 0 : t >= w ? t : (t + w) * (t + w) / (4 * w);
-const softClamp = (x, a, b, w) => a + rampS(x - a, w) - rampS(x - b, w);
 const srcOf = g => (g && typeof g === 'object') ? g.src : g;
 
 const measure = document.createElement('canvas').getContext('2d');
@@ -100,12 +97,16 @@ export function drumLayout(o) {
   items.push({ kind: 'desc', w: sW, dW, h: dH, x: 0, lines, ds, dl, spread: true, yc: dY });
   let y = dY + dH / 2 + G;                                                         // a következő elem teteje
   const add = (it, h) => { it.yc = y + h / 2; items.push(it); y += h; };
-  let lastImg = null;                                                              // az utoljára hozzáadott nagy kép (a szöveg rá ereszkedik)
+  // Cikcakk (Patrik: „térben akarnám mindenképp”, „nem kéne a képre rámenjen, hanem cikcakkban váltakozzon … hullámozva
+  // váltják egymást”): a nagy képek és a köztük lévő szövegek felváltva jobbról / balról érkeznek és oda is távoznak
+  // (zig: ±1); zx: mennyit térhet ki oldalra (a test széléig kifér, a képernyő legfeljebb 15%-a)
+  let zi = 0;
+  const zig = (it, w) => { it.zig = zi++ % 2 ? -1 : 1; it.zx = Math.max(24, Math.min(vw * 0.15, (vw - 40 - w) / 2 + w * 0.05)); return it; };
   // a képek közti szövegek megjelenése váltakozik (Patrik: „mesterkéld meg … sokkal jobb és változatosabb”); { text, fx }
   // a config-ban felülírja: 'light' olvasófény, 'focus' élesre álló szavak, 'rise' alulról felúszó sorok, 'spread' széthúzva
   const FX = ['light', 'focus', 'rise'];
   let fxI = 0;
-  if (cover) { lastImg = { kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }; add(lastImg, cvH); y += G; }
+  if (cover) { add(zig({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }, cvW), cvH); y += G; }
   // nagy kép (detail.full / detail.after): a borító szélességében; aspect esetén a saját arányában (a borító arányára vágva
   // a széléhez közeli szöveg levágódna, pl. a Kurwa catalog képén); { src, video, loop }: videó (pl. GIF-ből), loop: ismétlődik
   const big = g => {
@@ -113,35 +114,17 @@ export function drumLayout(o) {
     if (g && g.text) {
       measure.font = `400 ${ds}px ${FONT}`;
       const ls = wrap(measure, tr(g.text) || '', dW), h = Math.max(1, ls.length) * dl + ds * 0.6;
-      // Ráereszkedés (Patrik, rajz: két egymást keresztező hullám, „mintha térben görgetnénk”): ha közvetlenül egy kép
-      // után jön, a kép középre érve megáll, a szöveg alulról ráereszkedik (térben elé kerül, a kép hátrébb húzódik és
-      // frostot kap), majd a kettő együtt gördül tovább. A kép a szöveg közepéhez kötve megy ki, ezért a szöveg közepe a
-      // kép közepétől legalább ~0,62 képernyőnyire van (ennyi ideig áll a kép), és utána a következő elemig a kép alsó
-      // fele is kifér.
+      // (a szöveg nem ereszkedik rá a képre: Patrik „nem kéne a képre rámenjen”; utána jön, cikcakkban)
       const fx = g.fx === 'spread' ? null : (g.fx || FX[fxI++ % FX.length]);
-      if (!prevText && lastImg) {
-        const P = Math.max(lastImg.h / 2 + Gt + h / 2, vh * 0.62);
-        y = lastImg.yc + P - h / 2;
-        const t = { kind: 'desc', w: sW, dW, h, x: 0, lines: ls, ds, dl, spread: true, fx, pairImg: lastImg };
-        add(t, h);
-        lastImg.pairText = t;
-        // a kép csak akkor indul tovább, amikor a szöveg már majdnem kiment felül (Patrik: „ráereszkedik a szöveg, így
-        // felgördül, majd továbbmegy, majd a kép is megy”); a következő elem a kép újraindulása után jön
-        lastImg.rel = t.yc + vh * 0.46;
-        y = Math.max(y, lastImg.rel + lastImg.h / 2);
-        lastImg = null; prevText = false;                                          // a következő elem előtt rendes (képek közti) köz
-        return;
-      }
       if (!prevText) y -= G - Gt;                                                  // az előző kép utáni köz is kisebb
-      add({ kind: 'desc', w: sW, dW, h, x: 0, lines: ls, ds, dl, spread: true, fx }, h);
+      add(zig({ kind: 'desc', w: sW, dW, h, x: 0, lines: ls, ds, dl, spread: true, fx }, dW), h);
       prevText = true;
       return;
     }
     const a = g && g.aspect;
     let w = cvW, h = a ? cvW / a : cvH;
     if (h > vh * 0.7) { h = vh * 0.7; w = a ? h * a : cvW * h / cvH; }
-    lastImg = { kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true };
-    add(lastImg, h);
+    add(zig({ kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true }, w), h);
     prevText = false;
   };
   full.forEach(g => { big(g); y += prevText ? Gt : G; });
@@ -726,20 +709,9 @@ export function updateDrum(dt, s, closing) {
   let spread = 0, words = 0;
   items.forEach(o => { if (o.it.flat) { words++; spread = Math.max(spread, o.spV === undefined ? 1 : o.spV); } });
   outroT = words && spread < 0.02 && !closing ? outroT + dt : 0;
-  // a ráereszkedésnél a szöveg ennyivel kerül a kép elé, a kép hátra (a mélységi hullámzás kikerült: Patrik „lehet ez a
-  // hullámzás nem kell inkább”)
-  const Zd = vh * 0.09 * k;
   items.forEach(o => {
     const it = o.it;
-    // a szöveg alatti kép: középre érve megáll, a szöveg felgördül rajta és továbbmegy, utána indul tovább a kép is; a
-    // megállás és az indulás lágy (a sebessége nem ugrik: sima rámpa a két végén)
-    const u = it.pairText ? s - softClamp(s, it.yc, it.rel, vh * 0.12) : s - it.yc;
-    // a ráereszkedés mértéke (0 → 1 → 0): ahogy a szöveg alulról a kép közepére ér, majd felül kimegy
-    let pr = 0;
-    if (it.pairText || it.pairImg) {
-      const ut = s - (it.pairText || it).yc;
-      pr = THREE.MathUtils.smoothstep(ut, -vh * 0.55, -vh * 0.04) * (1 - THREE.MathUtils.smoothstep(ut, vh * 0.1, vh * 0.42));
-    }
+    const u = s - it.yc;
     if (it.flat) {                                   // a kivezetés szavai: síkban, a testen kívül; széthúzva jönnek, görgetésre összeállnak
       const vis = Math.abs(u) < vh * 0.5 + it.h && ca > 0.002;
       o.holder.visible = vis;
@@ -791,15 +763,17 @@ export function updateDrum(dt, s, closing) {
         if (!it.of) im0.spV += (tt - im0.spV) * Math.min(1, dt * 10);
         sp = im0.x * im0.sx * im0.spV;
       }
-      o.holder.position.set((it.x + sp) * k, 0, it.pairImg ? Zd * pr : it.pairText ? -Zd * pr : 0);
-      let a = ca;
-      if (it.pairText) {                             // a szöveg alatt: frost és sötétebb (38%-on a világos képrészeken gyenge volt a kontraszt)
-        // a minták egy elmosottabb mip-szintről jönnek, hogy összeérjenek (1,6-on a minták között halvány, ismétlődő
-        // kontúrok, „visszhangok” látszottak)
-        const R = 18 * pr;                             // az elmosás sugara (px)
-        o.bias.b.value = 3.0 * pr; o.bias.r.value.set(R / it.w, R / it.h);
-        a = ca * (1 - 0.5 * pr);
+      // cikcakk: a saját oldaláról (zig) hullámban jön be középre, és oda is távozik; közben a külső széle hátrafordul
+      // (térben kifordul oldalra), középen egyenesen, szemből áll. Az oldalra kitérés a képernyő közepétől mérve
+      // koszinuszos (középen sima, nincs törés), a képernyő szélén teljes.
+      let zx = 0, zz = 0;
+      if (it.zig) {
+        const ph = clamp(u / (vh * 0.68), -1, 1), e = (1 - Math.cos(Math.PI * ph)) / 2;
+        zx = it.zig * it.zx * e; zz = -vh * 0.08 * e;
+        o.holder.rotation.y = it.zig * 0.32 * e;
       }
+      o.holder.position.set((it.x + sp + zx) * k, 0, zz * k);
+      let a = ca;
       if (it.of) {                                   // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
         const over = hov && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
