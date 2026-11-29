@@ -10,7 +10,7 @@
 // Vissza: a tartalom elhalványul, a test visszacsukódik a pill helyére (a toronyban az a pill a helyén marad).
 import { PW, PH, S, reduced } from './config.js';
 import { onLayer, LAYER_BG, LAYER_GLASS, U, camera, renderer } from './scene.js';
-import { cursorHead, setCursorLoupe } from './cursor.js';
+import { cursorHead } from './cursor.js';
 import { tr } from './lang.js';
 import { glassVS, glassFS, glassBackFS } from './shaders/glass.js';
 import { pillImageVS, pillImageFS } from './shaders/pillimage.js';
@@ -731,7 +731,6 @@ export function updateDrum(dt, s, closing) {
   items.forEach(o => { if (o.it.flat) { words++; spread = Math.max(spread, o.spV === undefined ? 1 : o.spV); } });
   outroT = words && spread < 0.02 && !closing ? outroT + dt : 0;
   floatT += dt;
-  let loupe = false;
   items.forEach(o => {
     const it = o.it;
     const u = s - it.yc;
@@ -800,8 +799,6 @@ export function updateDrum(dt, s, closing) {
       }
       o.holder.position.set((it.x + sp + fx) * k, fy * k, 0);
       let a = ca;
-      // nagyító kurzor: a kép (a pálya sík részén) fölött a kurzor lencsévé nő (cursor.js)
-      if (it.kind === 'img' && hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - u) < it.h / 2 && Math.abs(u) < DL.A + it.h / 2) loupe = true;
       if (it.kind === 'label') {                     // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
         const over = hov && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
@@ -826,11 +823,9 @@ export function updateDrum(dt, s, closing) {
       // jelentett, és gyengébb laptopon akadt; Patrik)
     }
   });
-  setCursorLoupe(loupe);
 }
 
 export function disposeDrum() {
-  setCursorLoupe(false);
   items.forEach(o => {
     if (o.video) { o.video.pause(); o.video.removeAttribute('src'); o.video.load(); o.video.remove(); }
     o.geo.dispose(); if (o.extraGeo) o.extraGeo.dispose(); if (o.extraGeo2) o.extraGeo2.dispose(); o.mats.forEach(m => m.dispose()); o.texs.forEach(t => t.dispose());
