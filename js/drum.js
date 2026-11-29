@@ -794,9 +794,9 @@ export function updateDrum(dt, s, closing) {
       let fx = 0, fy = 0;
       if (!reduced) {
         const th = floatT * 0.57 - 6.2832 * u / (vh * 1.8);
-        fy = 2.5 * Math.sin(th); fx = 1.5 * Math.cos(th);
-        o.holder.rotation.x = 0.009 * Math.cos(th);
-        o.holder.rotation.y = 0.006 * Math.sin(th);
+        fy = 4.5 * Math.sin(th); fx = 2.7 * Math.cos(th);              // Patrik: „picit jobban mozoghatnak” (előtte 2,5 / 1,5 px)
+        o.holder.rotation.x = 0.016 * Math.cos(th);
+        o.holder.rotation.y = 0.011 * Math.sin(th);
       }
       o.holder.position.set((it.x + sp + fx) * k, fy * k, 0);
       let a = ca;
