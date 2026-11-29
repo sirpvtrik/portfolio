@@ -298,22 +298,27 @@ function clipped(mat, bias) {
       // frost: valódi, sima elmosás (16 minta spirálban, Gauss-súlyozva, kicsit kicsinyített mip-szintről); a csak
       // mip-szinttel elmosott kép kockás, „pixeles” lett (Patrik: „direkt ennyire pixeles a háttér?”). Videón is működik.
       sh.uniforms.uBias = bias.b; sh.uniforms.uBlur = bias.r;
-      // folyékony hover (gépen; Patrik: „hullámos legyen inkább, mintha folyékony lenne”): a kurzor alól lassú, finom
-      // hullámgyűrűk futnak szét a kép felületén (a kép a hullám lejtése szerint elcsúszik, és a hullámhegyek kicsit
-      // fényesebbek); a kép szélén (és a lekerekített sarkokon) nincs elmozdulás
-      sh.uniforms.uHv = bias.hv; sh.uniforms.uPt = bias.pt; sh.uniforms.uWt = bias.wt; sh.uniforms.uAsp = bias.asp; sh.uniforms.uFl = bias.fl;
-      sh.fragmentShader = 'uniform float uBias, uHv, uWt, uAsp, uFl;\nuniform vec2 uBlur, uPt;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      // folyékony hover (gépen; Patrik: „hullámos legyen inkább, mintha folyékony lenne”, majd: „nem ilyen kör alakú
+      // hullámzást képzeltem el, hiszen ha húzzuk az egeret, nem kör alakban történik”): mintha az ujjunkat húznánk át a
+      // folyadékon: a kép a kurzor útja mentén a mozgás irányába húzódik el, a kurzor mögött rövid, elhalványuló nyom marad
+      // (uTr: a nyom pontjai, x / y a kép uv-jében, z / w az elhúzás iránya és mértéke; uTs: az erejük); a kép szélén (és
+      // a lekerekített sarkokon) nincs elmozdulás
+      sh.uniforms.uTr = bias.tr; sh.uniforms.uTs = bias.ts; sh.uniforms.uAsp = bias.asp; sh.uniforms.uFl = bias.fl;
+      sh.fragmentShader = 'uniform float uBias, uAsp, uFl;\nuniform vec2 uBlur;\nuniform vec4 uTr[8];\nuniform float uTs[8];\n' + sh.fragmentShader.replace('#include <map_fragment>',
         THREE.ShaderChunk.map_fragment.replace('vec4 sampledDiffuseColor = texture2D( map, vUv );', `vec4 sampledDiffuseColor;
         vec2 uvW = vUv; float shine = 0.0;
-        if (uHv > 0.001) {
-          vec2 pt = vec2(uPt.x, uFl > 0.5 ? 1.0 - uPt.y : uPt.y);
-          vec2 dv = (vUv - pt) * vec2(uAsp, 1.0);
-          float d = length(dv), env = exp(-d * 3.6) * smoothstep(0.0, 0.05, d);
-          float ph = d * 28.0 - uWt * 3.2;
+        if (uTs[0] + uTs[2] + uTs[5] > 0.0005) {
+          vec2 disp = vec2(0.0);
+          for (int i = 0; i < 8; i++) {
+            vec2 pt = vec2(uTr[i].x, uFl > 0.5 ? 1.0 - uTr[i].y : uTr[i].y);
+            vec2 dv = (vUv - pt) * vec2(uAsp, 1.0);
+            float g = exp(-dot(dv, dv) / 0.0065) * uTs[i];
+            disp += vec2(uTr[i].z, uFl > 0.5 ? -uTr[i].w : uTr[i].w) * g;
+          }
           float edge = smoothstep(0.0, 0.05, vUv.x) * smoothstep(1.0, 0.95, vUv.x) * smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.94, vUv.y);
-          float amp = uHv * edge * env;
-          uvW += (dv / max(d, 1e-4)) / vec2(uAsp, 1.0) * sin(ph) * 0.0018 * amp;
-          shine = cos(ph) * 0.02 * amp;
+          disp *= edge;
+          uvW -= disp;
+          shine = length(disp * vec2(uAsp, 1.0)) * 4.0;
         }
         if (uBlur.x < 1e-5) sampledDiffuseColor = texture2D( map, uvW );
         else {
@@ -370,8 +375,8 @@ function makeItem(it, k) {
   const o = { it, geo, base: geo.attributes.position.array.slice(), holder: new THREE.Group(), lastU: NaN, mats: [], texs: [], played: false };
   group.add(o.holder);
   // a kép frostja (a ráereszkedő szöveg alatt: mip-eltolás, elmosás sugara)
-  o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() }, hv: { value: 0 }, pt: { value: new THREE.Vector2(0.5, 0.5) }, wt: { value: 0 },
-    asp: { value: it.w / Math.max(1, it.h) }, fl: { value: it.video ? 1 : 0 } };
+  o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() }, tr: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
+    ts: { value: new Array(8).fill(0) }, asp: { value: it.w / Math.max(1, it.h) }, fl: { value: it.video ? 1 : 0 } };
   const add = (mat, z, order, geom) => {
     if (!it.flat) clipped(mat, it.kind === 'img' ? o.bias : null);   // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
     const m = onLayer(new THREE.Mesh(geom || o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
@@ -697,7 +702,6 @@ function placeOnPath(o, u, k, B = 0) {
   }
   o.geo.attributes.position.needsUpdate = true;
 }
-let curPrev = null, curSpd = 0;                  // a kurzor előző helye és simított sebessége (a képek hullámzásához)
 let bendB = 0, bendV = 0, bendS = null;          // görgetés-hajlítás: mértéke (px), a görgetés simított sebessége, előző hely
 
 /* ---------- Kockánként ---------- */
@@ -762,8 +766,6 @@ export function updateDrum(dt, s, closing) {
   items.forEach(o => { if (o.it.flat) { words++; spread = Math.max(spread, o.spV === undefined ? 1 : o.spV); } });
   outroT = words && spread < 0.02 && !closing ? outroT + dt : 0;
   floatT += dt;
-  // a kurzor sebessége (px/s, simítva): a képek hullámzása csak mozgó egérnél
-  { const cx = hd.x, cy = hd.y; if (curPrev) { const v = Math.hypot(cx - curPrev.x, cy - curPrev.y) / Math.max(dt, 1e-3); curSpd += (v - curSpd) * (1 - Math.exp(-dt * 5)); } curPrev = { x: cx, y: cy }; }
   // görgetés-hajlítás: a görgetés sebességéből (px/s), lágyan telítődve (legfeljebb ~5,5% képernyőmagasság), időben simítva;
   // megállva rugósan kisimul; mozgáscsökkentésnél nincs
   {
@@ -839,24 +841,35 @@ export function updateDrum(dt, s, closing) {
         fy = 4.5 * Math.sin(th); fx = 2.7 * Math.cos(th);              // Patrik: „picit jobban mozoghatnak” (előtte 2,5 / 1,5 px)
         rx = 0.016 * Math.cos(th); ry = 0.011 * Math.sin(th);
       }
-      // Folyékony hover (gépen; Patrik: „hullámos legyen inkább, mintha folyékony lenne”; előtte a kép hátrabillent és
-      // süllyedt, mint egy megnyomott üveglap): a kép fölött a kurzor alól hullámgyűrűk futnak szét (a shader a clipped-ben);
-      // a hullám ereje lágyan jön elő és cseng le, a középpontja kicsit késve követi a kurzort
+      // Folyékony hover (gépen): mintha az ujjunkat húznánk át a folyadékon (a shader a clipped-ben). A nyom első pontja
+      // mindig a kurzornál van (pontosan követi), ~40 ms-onként egy másolat marad hátra, és mind lágyan elhalványul; az
+      // elhúzás iránya és mértéke a kurzor (simított) sebességéből, felülről korlátozva. Görgetés és húzás közben nincs új
+      // nyom (Patrik: „húzáskor remeg a kép”: a kép mozgott a kurzor alatt). Álló egérnél nincs elhúzás, a nyom elhalványul.
       if (it.kind === 'img' && o.bias) {
         const over = hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - u) < it.h / 2 && Math.abs(u) < DL.A + it.h / 2;
-        // csak akkor hullámzik, ha az egér mozog (Patrik: „ha egér nem mozog, akkor ne hullámozzon”): az erő a kurzor
-        // sebességéből jön, megállva ~0,5 s alatt elcsitul
-        // görgetés és húzás közben nincs (Patrik: „húzáskor remeg a kép”: a kép a kurzor alatt mozgott, és a hullám
-        // középpontja, ereje kockánként ugrált)
         const still = 1 - clamp(Math.abs(bendV) / (vh * 0.25), 0, 1);
-        const B = o.bias, tg = over ? Math.min(1, curSpd / 900) * still : 0;
-        B.hv.value += (tg - B.hv.value) * (1 - Math.exp(-dt * (tg > B.hv.value ? 2.5 : 2.4)));
-        if (over) {
+        const B = o.bias, tr = B.tr.value, ts = B.ts.value;
+        for (let i = 1; i < 8; i++) ts[i] *= Math.exp(-dt * 3.2);              // a nyom elhalványul
+        if (over && still > 0.05) {
           const tx = clamp((hx - it.x - sp) / it.w + 0.5, 0, 1), ty = clamp((hy - u) / it.h + 0.5, 0, 1);
-          const f = B.hv.value < 0.03 ? 1 : 1 - Math.exp(-dt * 3.5);        // új érintésnél ott indul, ahol a kurzor van; utána lassan, simán követ
-          B.pt.value.x += (tx - B.pt.value.x) * f; B.pt.value.y += (ty - B.pt.value.y) * f;
+          if (!o.dr || !o.dr.on) o.dr = { on: true, x: tx, y: ty, vx: 0, vy: 0, t: 0 };
+          const D = o.dr, ivx = (tx - D.x) / Math.max(dt, 1e-3), ivy = (ty - D.y) / Math.max(dt, 1e-3), f = 1 - Math.exp(-dt * 14);
+          D.vx += (ivx - D.vx) * f; D.vy += (ivy - D.vy) * f; D.x = tx; D.y = ty;
+          // az elhúzás (uv): a sebesség × 0,018 s, legfeljebb ~0,9% a kép magasságában
+          let dx = D.vx * 0.018, dy = D.vy * 0.018;
+          const L = Math.hypot(dx * B.asp.value, dy), MX = 0.009;
+          if (L > MX) { dx *= MX / L; dy *= MX / L; }
+          tr[0].set(tx, ty, dx * still, dy * still); ts[0] = 1;
+          D.t += dt;
+          if (D.t > 0.04) {                                                     // egy másolat hátramarad a nyomban
+            D.t = 0;
+            for (let i = 7; i > 1; i--) { tr[i].copy(tr[i - 1]); ts[i] = ts[i - 1]; }
+            tr[1].copy(tr[0]); ts[1] = ts[0];
+          }
+        } else {
+          if (o.dr) o.dr.on = false;
+          ts[0] *= Math.exp(-dt * 6);
         }
-        if (B.hv.value > 0.001) B.wt.value += dt;
       }
       o.holder.rotation.x = rx; o.holder.rotation.y = ry;
       o.holder.position.set((it.x + sp + fx) * k, fy * k, -u * Math.sin(rx) * k);
