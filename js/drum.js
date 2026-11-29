@@ -78,8 +78,9 @@ export function drumLayout(o) {
   // borító (Figma: 1131 × 712, 20 px sarok)
   // a nagy képek (a borító is) gépen egyformán nagyok: a képernyő szélessége − 170 px (a test lencséje előtt megáll),
   // legfeljebb a képernyő 86%-a magas (Patrik: „ne legyen változó, de az abc-nek a mérete tetszik”; előtte 1131 px, 70%)
-  const capH = vh * (mob ? 0.7 : 0.86);
-  let cvW = mob ? vw - 72 : Math.max(Math.min(1131 * f, vw - 120), vw - 170), cvH = cvW * 712 / 1131;
+  // (Patrik: „képek pedig 20%-kal kisebbek”: gépen a fenti méret 80%-a)
+  const capH = vh * (mob ? 0.7 : 0.86 * 0.8);
+  let cvW = mob ? vw - 72 : 0.8 * Math.max(Math.min(1131 * f, vw - 120), vw - 170), cvH = cvW * 712 / 1131;
   if (cvH > capH) { cvH = capH; cvW = cvH * 1131 / 712; }
   // galéria: gépen soronként 3 kép (Figma: 443 × 627, 20 px köz), telefonon egy, nagyobb
   const cols = mob ? 1 : 3, gx = mob ? 0 : 20 * f;
@@ -769,7 +770,7 @@ export function updateDrum(dt, s, closing) {
     if (bendS === null) bendS = s;
     const v = (s - bendS) / Math.max(dt, 1e-3); bendS = s;
     bendV += (v - bendV) * (1 - Math.exp(-dt * 10));
-    const tgt = reduced || closing ? 0 : vh * 0.085 * Math.tanh(bendV / (vh * 1.8));   // Patrik: „lehet kicsit erősebb” (előtte 5,5%)
+    const tgt = reduced || closing ? 0 : vh * 0.13 * Math.tanh(bendV / (vh * 1.5));   // Patrik: „lehet kicsit erősebb”, „még erősebb” (előtte 5,5%, majd 8,5%)
     bendB += (tgt - bendB) * (1 - Math.exp(-dt * 7));
     if (Math.abs(bendB) < 0.02) bendB = 0;
   }
