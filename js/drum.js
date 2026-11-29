@@ -344,7 +344,7 @@ let group = null, DL = null, kk = 1, st = null, body = null, items = [];
 let morphT = 99, closeT = -1, ca = 0;
 let tintRv = 0;                                   // a projekt színe a testben: a pill hover-képének kinyílása (megmarad átméretezéskor)
 
-export function drumStart() { morphT = 0; closeT = -1; ca = 0; outroT = 0; }       // nyitás: a pill kinyúlik
+export function drumStart() { morphT = 0; closeT = -1; ca = 0; outroT = 0; bendS = null; bendB = 0; bendV = 0; }       // nyitás: a pill kinyúlik
 export function drumSkipIntro() { morphT = 99; }                         // újraépítéskor (átméretezés, csúszka) nincs újra kinyúlás
 export function drumClose() { closeT = 0; }
 // a kivezetés nagy szövege összeállt-e már (és eltelt-e utána egy lélegzetnyi idő): a pillek csak ezután hullanak le
@@ -363,7 +363,9 @@ function texFromCanvas(cv) {
 function textTex(tex) { tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; return tex; }
 function makeItem(it, k) {
   const q = Math.min(2, window.devicePixelRatio || 1) * (it.kind === 'title' || it.kind === 'label' ? 1.5 : 1);   // a széles leírás kisebb felbontással (kockánként újrarajzolódik)
-  const geo = new THREE.PlaneGeometry(it.w * k, it.h * k, 1, it.flat ? 1 : Math.max(24, Math.min(96, Math.round(it.h / 10))));
+  // vízszintesen is felosztva (a görgetés-hajlításhoz): a képek és a cím 16 sávban, a kisebbek 4-ben
+  const xs = it.flat ? 1 : (it.kind === 'img' || it.kind === 'title' ? 16 : 4);
+  const geo = new THREE.PlaneGeometry(it.w * k, it.h * k, xs, it.flat ? 1 : Math.max(24, Math.min(96, Math.round(it.h / 10))));
   const o = { it, geo, base: geo.attributes.position.array.slice(), holder: new THREE.Group(), lastU: NaN, mats: [], texs: [], played: false };
   group.add(o.holder);
   // a kép frostja (a ráereszkedő szöveg alatt: mip-eltolás, elmosás sugara)
@@ -675,16 +677,26 @@ function pathAt(u, out) {
 }
 const P = [0, 0];
 // az elem csúcsait a pályára tesszük (u: az elem közepe a pályán)
-function placeOnPath(o, u, k) {
-  if (Math.abs(u - o.lastU) < 0.05) return;
-  o.lastU = u;
-  const p = o.geo.attributes.position.array, q = o.base;
+// B: a görgetés-hajlítás (px; Patrik referenciája: görgetés közben a lap rugalmasan meghajlik és kicsit hullámzik): a
+// közepe lemarad a szélekhez képest (koszinuszos ív a képernyő szélességében), plusz egy kis, a magassággal is változó
+// hullám, hogy a sorok ne egyformán hajoljanak
+function placeOnPath(o, u, k, B = 0) {
+  if (Math.abs(u - o.lastU) < 0.05 && Math.abs(B - (o.lastB || 0)) < 0.05) return;
+  o.lastU = u; o.lastB = B;
+  const p = o.geo.attributes.position.array, q = o.base, W = DL.vw, vh = DL.vh, X0 = o.it.x;
   for (let i = 0; i < p.length; i += 3) {
-    pathAt(u + q[i + 1] / k, P);
-    p[i + 1] = P[0] * k; p[i + 2] = P[1] * k;
+    const uy = u + q[i + 1] / k;
+    pathAt(uy, P);
+    let y = P[0];
+    if (B) {
+      const x = X0 + p[i] / k;
+      y -= B * (0.78 * Math.cos(Math.PI * clamp(x / W, -0.5, 0.5)) + 0.22 * Math.sin(x / W * 8.2 + uy / vh * 5.0));
+    }
+    p[i + 1] = y * k; p[i + 2] = P[1] * k;
   }
   o.geo.attributes.position.needsUpdate = true;
 }
+let bendB = 0, bendV = 0, bendS = null;          // görgetés-hajlítás: mértéke (px), a görgetés simított sebessége, előző hely
 
 /* ---------- Kockánként ---------- */
 export function updateDrum(dt, s, closing) {
@@ -748,6 +760,16 @@ export function updateDrum(dt, s, closing) {
   items.forEach(o => { if (o.it.flat) { words++; spread = Math.max(spread, o.spV === undefined ? 1 : o.spV); } });
   outroT = words && spread < 0.02 && !closing ? outroT + dt : 0;
   floatT += dt;
+  // görgetés-hajlítás: a görgetés sebességéből (px/s), lágyan telítődve (legfeljebb ~5,5% képernyőmagasság), időben simítva;
+  // megállva rugósan kisimul; mozgáscsökkentésnél nincs
+  {
+    if (bendS === null) bendS = s;
+    const v = (s - bendS) / Math.max(dt, 1e-3); bendS = s;
+    bendV += (v - bendV) * (1 - Math.exp(-dt * 10));
+    const tgt = reduced || closing ? 0 : vh * 0.055 * Math.tanh(bendV / (vh * 2.2));
+    bendB += (tgt - bendB) * (1 - Math.exp(-dt * 7));
+    if (Math.abs(bendB) < 0.02) bendB = 0;
+  }
   items.forEach(o => {
     const it = o.it;
     const u = s - it.yc;
@@ -789,7 +811,7 @@ export function updateDrum(dt, s, closing) {
     const vis = Math.abs(u) - it.h / 2 < lim && ca > 0.002;
     o.holder.visible = vis;
     if (vis) {
-      placeOnPath(o, u, k);
+      placeOnPath(o, u, k, bendB);
       // a galéria-sor alulról szélesebb közzel jön, középre érve beáll (a név a képével együtt mozdul)
       // (Patrik: gyorsabban zárjanak össze, és legyen sima: a zárás már a közép alatt ~0,2 képernyőnyire befejeződik,
       // ötödfokú lágyítással, és időben is simítva, hogy a görgetés egyenetlensége ne látsszon rajta)
