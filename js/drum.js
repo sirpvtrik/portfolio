@@ -120,13 +120,37 @@ export function drumLayout(o) {
       prevText = true;
       return;
     }
-    const a = g && g.aspect;
-    let w = cvW, h = a ? cvW / a : cvH;
-    if (h > vh * 0.7) { h = vh * 0.7; w = a ? h * a : cvW * h / cvH; }
-    add({ kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true, note: g && g.note }, h);
+    // változatos méretek (Patrik: „változatosabb méretek jók lennének”; a képek mindig a saját arányukban): 'xl' nagyobb a
+    // borítónál (a test lencséje előtt megáll), 'left' / 'right' kisebb (62%), a borító bal / jobb széléhez igazítva;
+    // telefonon mind a megszokott
+    const a = g && g.aspect, sz = !mob && g && g.size;
+    let w = cvW, h = a ? cvW / a : cvH, x = 0;
+    if (sz === 'xl') {
+      w = Math.max(cvW, vw - 170); h = a ? w / a : w * cvH / cvW;
+      if (h > vh * 0.86) { h = vh * 0.86; w = a ? h * a : h * cvW / cvH; }
+    } else {
+      if (h > vh * 0.7) { h = vh * 0.7; w = a ? h * a : cvW * h / cvH; }
+      if (sz === 'left' || sz === 'right') { w *= 0.62; h *= 0.62; x = (sz === 'right' ? 1 : -1) * (cvW - w) / 2; }
+    }
+    add({ kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true, note: g && g.note }, h);
     prevText = false;
   };
-  full.forEach(g => { big(g); gap(prevText ? Gt : Gi); });
+  // két kép egymás mellett (pair: true a elsőn): közös magasság, együtt a borító szélességében, a saját arányukban
+  const pair = (g1, g2) => {
+    const a1 = (g1 && g1.aspect) || cvW / cvH, a2 = (g2 && g2.aspect) || cvW / cvH, gp = 20 * f;
+    let h = (cvW - gp) / (a1 + a2);
+    if (h > vh * 0.7) h = vh * 0.7;
+    const w1 = h * a1, w2 = h * a2, tot = w1 + gp + w2;
+    const mk = (g, w, x) => ({ kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true, note: g && g.note });
+    const i1 = mk(g1, w1, -tot / 2 + w1 / 2), i2 = mk(g2, w2, tot / 2 - w2 / 2);
+    add(i1, h); i2.yc = i1.yc; items.push(i2);
+    prevText = false;
+  };
+  for (let i = 0; i < full.length; i++) {
+    const g = full[i], g2 = full[i + 1];
+    if (!mob && g && g.pair && g2 && !g2.text) { pair(g, g2); i++; } else big(g);
+    gap(prevText ? Gt : Gi);
+  }
   // a fajta neve a kép alatt, balra igazítva (Patrik: a név a projekt lényege, mindig látsszon; kicsi, 70%-os fehér, a kép
   // fölé vitt kurzorra kivilágosodik); a képpel együtt gördül és hajlik
   const named = gallery.some(g => g && g.name);
@@ -177,13 +201,14 @@ export function drumLayout(o) {
     const bigs = imgs.filter(i => i.big), nb = bigs.length, nsz = Math.max(11, 12 * f), th = nsz * 2;
     const two = n => String(n).padStart(2, '0');
     bigs.forEach((im, j) => {
-      const side = j % 2 ? 1 : -1;
+      // a félreálló és a páros képeknél kifelé (a borító szélénél, mint a többi), a középen állóknál felváltva
+      const side = Math.abs(im.x) > 1 ? Math.sign(im.x) : (j % 2 ? 1 : -1);
       const lab = (im.note ? tr(im.note) : (j === 0 && cover ? tr({ hu: 'Borító', en: 'Cover' }) : '')).toUpperCase();
       const num = two(j + 1) + ' / ' + two(nb);
       measure.font = `400 ${nsz}px ${FONT}`;
       const ls = 0.12 * nsz, wOf = t => measure.measureText(t).width + ls * t.length;
       const L = wOf(num) + (lab ? 12 + 28 + 12 + wOf(lab) : 0) + 8;
-      const x = side * (im.w / 2 + 18 * f + th / 2);
+      const x = im.x + side * (im.w / 2 + 18 * f + th / 2);
       if (Math.abs(x) + th / 2 > vw / 2 - 90) return;                           // ne essen az üvegtest lencséjébe
       const yc = side < 0 ? im.yc + im.h / 2 - L / 2 : im.yc - im.h / 2 + L / 2;
       items.push({ kind: 'note', num, lab, size: nsz, w: th, h: L, x, side, yc, of: im });
