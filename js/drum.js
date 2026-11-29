@@ -169,11 +169,7 @@ export function drumLayout(o) {
   if (rows) prevText = false;                                                       // a galéria után már kép jön
   after.forEach(g => { gap(prevText ? Gt : Gi); big(g); });                                      // képek a galéria után (detail.after)
   const lastBottom = y;
-  // FÉNYUDVAR (Patrik: „üresnek érzem”; javaslat: a képek fényt adnak a sötétbe): minden kép mögött a saját színeiből
-  // lágy, nagy derengés a háttérre, mint egy tévé mögötti háttérvilágítás (kind 'glow', a kép mögött, additívan)
   const imgs = items.filter(i => i.kind === 'img');
-  const GP = mob ? 48 : Math.max(70, 130 * f);
-  imgs.forEach(im => items.push({ kind: 'glow', of: im, w: im.w + 2 * GP, h: im.h + 2 * GP, x: im.x, yc: im.yc, pad: GP, gk: im.big ? 0.2 : 0.13 }));
   // JEGYZETEK a nagy képek mellett (kis, nagybetűs felirat, mint egy műszaki adatlapon): sorszám / összes, vonal, mi látszik
   // a képen (a config `note`-ja; a borítónál „Borító”); felváltva bal oldalt (alulról felfelé olvasva, a kép alsó
   // sarkától) és jobb oldalt (fentről lefelé, a felső sarkától). Telefonon nincs (nincs mellette hely).
@@ -192,16 +188,6 @@ export function drumLayout(o) {
       const yc = side < 0 ? im.yc + im.h / 2 - L / 2 : im.yc - im.h / 2 + L / 2;
       items.push({ kind: 'note', num, lab, size: nsz, w: th, h: L, x, side, yc, of: im });
     });
-  }
-  // ÓRIÁSI HÁTTÉRBETŰ: a projekt neve hatalmas, halvány körvonalas betűkkel a tartalom mögött, lassabban gördülve
-  // (par: a görgetés ennyiszerese), így a tartalom térben előtte van; ~2,3 képernyőnként újra
-  const bgName = (name || '').toUpperCase();
-  if (bgName) {
-    measure.font = `700 100px ${FONT}`;
-    const bw100 = Math.max(1, measure.measureText(bgName).width);
-    const bfs = Math.min((vw - 60) * 0.94 / bw100 * 100, vh * 0.42), bh = bfs * 1.1, bW = Math.min(vw - 20, bw100 * bfs / 100 + bfs * 0.3);
-    const PAR = 0.42;
-    for (let yb = vh * 1.15; yb < lastBottom + vh * 0.5; yb += vh * 2.3) items.push({ kind: 'bg', text: bgName, size: bfs, w: bW, h: bh, x: 0, yc: yb, par: PAR });
   }
   // KIVEZETÉS (Patrik, Figma: Desktop – 18): a galéria után továbbgörgetve „elhagyjuk a pillt”: az üvegtest felfelé
   // kigördül a képből (sExit-től a görgetéssel együtt megy), alatta a nagy szöveg jön fel szavanként széthúzva, és
@@ -260,14 +246,6 @@ function drawLabel(g, it, q) {
   g.font = `400 ${it.size * q}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = (0.06 * it.size * q) + 'px';
   g.fillStyle = '#f2f2f2'; g.fillText(it.text, it.center ? it.w * q / 2 : 0, it.h * q / 2);
 }
-// óriási háttérbetű: halvány kitöltés, vékony körvonal
-function drawBig(g, it, q) {
-  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-  g.font = `700 ${it.size * q}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = '0px';
-  const cap = g.measureText('H').actualBoundingBoxAscent || it.size * q * 0.7, x = it.w * q / 2, y = it.h * q / 2 + cap / 2;
-  g.fillStyle = 'rgba(242,242,242,0.03)'; g.fillText(it.text, x, y);
-  g.lineWidth = 1.3 * q; g.strokeStyle = 'rgba(242,242,242,0.17)'; g.strokeText(it.text, x, y);
-}
 // jegyzet a kép mellett, függőlegesen: sorszám (világosabb), rövid vonal, felirat (halványabb)
 function drawNote(g, it, q) {
   const W = it.w * q, H = it.h * q, sz = it.size * q, ls = 0.12 * sz;
@@ -283,21 +261,6 @@ function drawNote(g, it, q) {
   }
   g.restore();
 }
-// fényudvar: a kép fő színe (egyetlen, fényként használható szín), a képen kívül lágyan elfogyva; a test körvonalára vágva
-const glowVS = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const glowFS = /* glsl */`
-  precision highp float;
-  varying vec2 vUv;
-  uniform vec3 uCol; uniform vec2 uPad; uniform float uOp; uniform vec4 uClip; uniform float uClipR;
-  void main() {
-    vec2 iu = (vUv - 0.5) * (1.0 + 2.0 * uPad) + 0.5;              // a kép saját uv-je (a kép szélén 0 / 1)
-    vec2 dd = max(abs(iu - 0.5) - 0.5, 0.0) / uPad;                 // a képen kívül: 0 a kép szélén, 1 a derengés szélén
-    float r = length(dd);
-    float fall = exp(-2.4 * r) * (1.0 - smoothstep(0.55, 1.0, r));
-    vec2 cq = abs(gl_FragCoord.xy - uClip.xy) - uClip.zw + uClipR;
-    float csd = length(max(cq, 0.0)) + min(max(cq.x, cq.y), 0.0) - uClipR;
-    gl_FragColor = vec4(uCol, fall * uOp * clamp(0.5 - csd, 0.0, 1.0));
-  }`;
 // p = 0: minden sor szavai a teljes szélességben, sorkizártan széthúzva; p = 1: középre zárt bekezdés (dW széles).
 // Az alsó sorok kicsit később állnak össze, így a bekezdés alulról felfelé „zárul”.
 function drawDesc(g, it, q, p = 1) {
@@ -408,36 +371,7 @@ function makeItem(it, k) {
     const m = onLayer(new THREE.Mesh(geom || o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
     o.holder.add(m); o.mats.push(mat);
   };
-  if (it.kind === 'glow') {
-    // fényudvar: a kép fő színe, fényként használható fényerőre hozva, így minden kép egyformán ad fényt (Patrik: a
-    // fekete szélű képek a szélük színéből nem adtak fényt, csak a világos borító, ez „buggosnak” hatott; a videó
-    // kockáiból frissített fény a GIF-nél zavaróan ugrált): a kép (videónál a poszter) világos, telített képpontjainak
-    // súlyozott átlaga, a legerősebb csatornája 1-re hozva, kicsit a fehér felé; fekete-fehér képnél semleges fehér
-    const im0 = it.of;
-    o.gu = { uCol: { value: new THREE.Vector3(1, 1, 1) }, uPad: { value: new THREE.Vector2(it.pad / im0.w, it.pad / im0.h) }, uOp: { value: 0 }, uClip: clipU.uClip, uClipR: clipU.uClipR };
-    if (im0.src) {
-      const im = new Image();
-      im.onload = () => {
-        try {
-          const cw = 32, ch = 20, cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
-          const g = cv.getContext('2d'); g.drawImage(im, 0, 0, cw, ch);
-          const d = g.getImageData(0, 0, cw, ch).data;
-          let r = 0, gg = 0, b = 0, ws = 0;
-          for (let i = 0; i < d.length; i += 4) {
-            const R = d[i] / 255, G = d[i + 1] / 255, B = d[i + 2] / 255, mx = Math.max(R, G, B), mn = Math.min(R, G, B);
-            const w = mx * mx * (0.4 + (mx - mn)) + 1e-4;                     // a világos és a telített képpontok számítanak
-            r += R * w; gg += G * w; b += B * w; ws += w;
-          }
-          const c = [r / ws, gg / ws, b / ws], m = Math.max(...c, 1e-3);
-          o.gu.uCol.value.set(...c.map(v => lerp(1, v / m, 0.75)));
-        } catch (_) {}
-      };
-      im.src = im0.src;
-    }
-    const mat = new THREE.ShaderMaterial({ vertexShader: glowVS, fragmentShader: glowFS, uniforms: o.gu, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const m = onLayer(new THREE.Mesh(o.geo, mat), LAYER_BG); m.position.z = -0.002; m.renderOrder = -1; m.frustumCulled = false;
-    o.holder.add(m); o.mats.push(mat);
-  } else if (it.video) {
+  if (it.video) {
     // videó: a kerekített sarkokat alfa-maszk adja, a belső ragyogás egy átlátszó réteg fölötte
     const v = document.createElement('video');
     v.muted = true; v.playsInline = true; v.preload = 'auto'; v.loop = !!it.loop;     // loop: GIF-szerű, ismétlődő videó
@@ -642,11 +576,11 @@ function makeItem(it, k) {
     if (it.kind === 'img') imageDrawer(it, () => { tex.needsUpdate = true; })(g, q);
     else {
       o.p = it.spread ? 0 : 1;
-      const draw = { title: drawTitle, label: drawLabel, word: drawWord, bg: drawBig, note: drawNote }[it.kind] || drawDesc;
+      const draw = { title: drawTitle, label: drawLabel, word: drawWord, note: drawNote }[it.kind] || drawDesc;
       o.redraw = () => { g.clearRect(0, 0, cv.width, cv.height); draw(g, it, q, o.p); tex.needsUpdate = true; };
       o.redraw();
     }
-    add(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }), 0, it.kind === 'bg' ? -2 : 1);
+    add(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }), 0, 1);
     o.texs.push(tex);
   }
   return o;
@@ -814,7 +748,7 @@ export function updateDrum(dt, s, closing) {
   let loupe = false;
   items.forEach(o => {
     const it = o.it;
-    const u = it.par ? (s - it.yc) * it.par : s - it.yc;   // a háttérbetű lassabban gördül
+    const u = s - it.yc;
     if (it.flat) {                                   // a kivezetés szavai: síkban, a testen kívül; széthúzva jönnek, görgetésre összeállnak
       const vis = Math.abs(u) < vh * 0.5 + it.h && ca > 0.002;
       o.holder.visible = vis;
@@ -882,7 +816,6 @@ export function updateDrum(dt, s, closing) {
       let a = ca;
       // nagyító kurzor: a kép (a pálya sík részén) fölött a kurzor lencsévé nő (cursor.js)
       if (it.kind === 'img' && hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - u) < it.h / 2 && Math.abs(u) < DL.A + it.h / 2) loupe = true;
-      if (o.gu) o.gu.uOp.value = a * it.gk;         // fényudvar
       if (it.kind === 'label') {                     // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
         const over = hov && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
