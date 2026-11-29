@@ -311,8 +311,8 @@ function clipped(mat, bias) {
           float ph = d * 28.0 - uWt * 3.2;
           float edge = smoothstep(0.0, 0.05, vUv.x) * smoothstep(1.0, 0.95, vUv.x) * smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.94, vUv.y);
           float amp = uHv * edge * env;
-          uvW += (dv / max(d, 1e-4)) / vec2(uAsp, 1.0) * sin(ph) * 0.0045 * amp;
-          shine = cos(ph) * 0.045 * amp;
+          uvW += (dv / max(d, 1e-4)) / vec2(uAsp, 1.0) * sin(ph) * 0.0018 * amp;
+          shine = cos(ph) * 0.02 * amp;
         }
         if (uBlur.x < 1e-5) sampledDiffuseColor = texture2D( map, uvW );
         else {
@@ -762,14 +762,14 @@ export function updateDrum(dt, s, closing) {
   outroT = words && spread < 0.02 && !closing ? outroT + dt : 0;
   floatT += dt;
   // a kurzor sebessége (px/s, simítva): a képek hullámzása csak mozgó egérnél
-  { const cx = hd.x, cy = hd.y; if (curPrev) { const v = Math.hypot(cx - curPrev.x, cy - curPrev.y) / Math.max(dt, 1e-3); curSpd += (v - curSpd) * (1 - Math.exp(-dt * 12)); } curPrev = { x: cx, y: cy }; }
+  { const cx = hd.x, cy = hd.y; if (curPrev) { const v = Math.hypot(cx - curPrev.x, cy - curPrev.y) / Math.max(dt, 1e-3); curSpd += (v - curSpd) * (1 - Math.exp(-dt * 5)); } curPrev = { x: cx, y: cy }; }
   // görgetés-hajlítás: a görgetés sebességéből (px/s), lágyan telítődve (legfeljebb ~5,5% képernyőmagasság), időben simítva;
   // megállva rugósan kisimul; mozgáscsökkentésnél nincs
   {
     if (bendS === null) bendS = s;
     const v = (s - bendS) / Math.max(dt, 1e-3); bendS = s;
     bendV += (v - bendV) * (1 - Math.exp(-dt * 10));
-    const tgt = reduced || closing ? 0 : vh * 0.055 * Math.tanh(bendV / (vh * 2.2));
+    const tgt = reduced || closing ? 0 : vh * 0.085 * Math.tanh(bendV / (vh * 1.8));   // Patrik: „lehet kicsit erősebb” (előtte 5,5%)
     bendB += (tgt - bendB) * (1 - Math.exp(-dt * 7));
     if (Math.abs(bendB) < 0.02) bendB = 0;
   }
@@ -845,11 +845,14 @@ export function updateDrum(dt, s, closing) {
         const over = hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - u) < it.h / 2 && Math.abs(u) < DL.A + it.h / 2;
         // csak akkor hullámzik, ha az egér mozog (Patrik: „ha egér nem mozog, akkor ne hullámozzon”): az erő a kurzor
         // sebességéből jön, megállva ~0,5 s alatt elcsitul
-        const B = o.bias, tg = over ? Math.min(1, curSpd / 700) : 0;
-        B.hv.value += (tg - B.hv.value) * (1 - Math.exp(-dt * (tg > B.hv.value ? 5 : 2.4)));
+        // görgetés és húzás közben nincs (Patrik: „húzáskor remeg a kép”: a kép a kurzor alatt mozgott, és a hullám
+        // középpontja, ereje kockánként ugrált)
+        const still = 1 - clamp(Math.abs(bendV) / (vh * 0.25), 0, 1);
+        const B = o.bias, tg = over ? Math.min(1, curSpd / 900) * still : 0;
+        B.hv.value += (tg - B.hv.value) * (1 - Math.exp(-dt * (tg > B.hv.value ? 2.5 : 2.4)));
         if (over) {
           const tx = clamp((hx - it.x - sp) / it.w + 0.5, 0, 1), ty = clamp((hy - u) / it.h + 0.5, 0, 1);
-          const f = B.hv.value < 0.03 ? 1 : 1 - Math.exp(-dt * 9);          // új érintésnél ott indul, ahol a kurzor van
+          const f = B.hv.value < 0.03 ? 1 : 1 - Math.exp(-dt * 3.5);        // új érintésnél ott indul, ahol a kurzor van; utána lassan, simán követ
           B.pt.value.x += (tx - B.pt.value.x) * f; B.pt.value.y += (ty - B.pt.value.y) * f;
         }
         if (B.hv.value > 0.001) B.wt.value += dt;
