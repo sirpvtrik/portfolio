@@ -76,8 +76,11 @@ export function drumLayout(o) {
   const lines = wrap(measure, intro || '', dW);
   const dH = Math.max(1, lines.length) * dl + ds * 0.6;
   // borító (Figma: 1131 × 712, 20 px sarok)
-  let cvW = mob ? vw - 72 : Math.min(1131 * f, vw - 120), cvH = cvW * 712 / 1131;
-  if (cvH > vh * 0.7) { cvH = vh * 0.7; cvW = cvH * 1131 / 712; }
+  // a nagy képek (a borító is) gépen egyformán nagyok: a képernyő szélessége − 170 px (a test lencséje előtt megáll),
+  // legfeljebb a képernyő 86%-a magas (Patrik: „ne legyen változó, de az abc-nek a mérete tetszik”; előtte 1131 px, 70%)
+  const capH = vh * (mob ? 0.7 : 0.86);
+  let cvW = mob ? vw - 72 : Math.max(Math.min(1131 * f, vw - 120), vw - 170), cvH = cvW * 712 / 1131;
+  if (cvH > capH) { cvH = capH; cvW = cvH * 1131 / 712; }
   // galéria: gépen soronként 3 kép (Figma: 443 × 627, 20 px köz), telefonon egy, nagyobb
   const cols = mob ? 1 : 3, gx = mob ? 0 : 20 * f;
   let cw = mob ? vw - 72 : 443 * f, ch = cw * 627 / 443;
@@ -120,28 +123,22 @@ export function drumLayout(o) {
       prevText = true;
       return;
     }
-    // változatos méretek (Patrik: „változatosabb méretek jók lennének”; a képek mindig a saját arányukban): 'xl' nagyobb a
-    // borítónál (a test lencséje előtt megáll), 'left' / 'right' kisebb (62%), a borító bal / jobb széléhez igazítva;
-    // telefonon mind a megszokott
+    // a borító szélességében, a saját arányában; size 'left' / 'right' (a config-ban kérhető): kisebb (62%), a borító bal /
+    // jobb széléhez igazítva (Patrik a változatos méreteket végül nem kérte); telefonon mind a megszokott
     const a = g && g.aspect, sz = !mob && g && g.size;
     let w = cvW, h = a ? cvW / a : cvH, x = 0;
-    if (sz === 'xl') {
-      w = Math.max(cvW, vw - 170); h = a ? w / a : w * cvH / cvW;
-      if (h > vh * 0.86) { h = vh * 0.86; w = a ? h * a : h * cvW / cvH; }
-    } else {
-      if (h > vh * 0.7) { h = vh * 0.7; w = a ? h * a : cvW * h / cvH; }
-      if (sz === 'left' || sz === 'right') { w *= 0.62; h *= 0.62; x = (sz === 'right' ? 1 : -1) * (cvW - w) / 2; }
-    }
-    add({ kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true, note: g && g.note }, h);
+    if (h > capH) { h = capH; w = a ? h * a : cvW * h / cvH; }
+    if (sz === 'left' || sz === 'right') { w *= 0.62; h *= 0.62; x = (sz === 'right' ? 1 : -1) * (cvW - w) / 2; }
+    add({ kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true }, h);
     prevText = false;
   };
   // két kép egymás mellett (pair: true a elsőn): közös magasság, együtt a borító szélességében, a saját arányukban
   const pair = (g1, g2) => {
     const a1 = (g1 && g1.aspect) || cvW / cvH, a2 = (g2 && g2.aspect) || cvW / cvH, gp = 20 * f;
     let h = (cvW - gp) / (a1 + a2);
-    if (h > vh * 0.7) h = vh * 0.7;
+    if (h > capH) h = capH;
     const w1 = h * a1, w2 = h * a2, tot = w1 + gp + w2;
-    const mk = (g, w, x) => ({ kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true, note: g && g.note });
+    const mk = (g, w, x) => ({ kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true });
     const i1 = mk(g1, w1, -tot / 2 + w1 / 2), i2 = mk(g2, w2, tot / 2 - w2 / 2);
     add(i1, h); i2.yc = i1.yc; items.push(i2);
     prevText = false;
@@ -193,27 +190,6 @@ export function drumLayout(o) {
   if (rows) prevText = false;                                                       // a galéria után már kép jön
   after.forEach(g => { gap(prevText ? Gt : Gi); big(g); });                                      // képek a galéria után (detail.after)
   const lastBottom = y;
-  const imgs = items.filter(i => i.kind === 'img');
-  // JEGYZETEK a nagy képek mellett (kis, nagybetűs felirat, mint egy műszaki adatlapon): sorszám / összes, vonal, mi látszik
-  // a képen (a config `note`-ja; a borítónál „Borító”); felváltva bal oldalt (alulról felfelé olvasva, a kép alsó
-  // sarkától) és jobb oldalt (fentről lefelé, a felső sarkától). Telefonon nincs (nincs mellette hely).
-  if (!mob) {
-    const bigs = imgs.filter(i => i.big), nb = bigs.length, nsz = Math.max(11, 12 * f), th = nsz * 2;
-    const two = n => String(n).padStart(2, '0');
-    bigs.forEach((im, j) => {
-      // a félreálló és a páros képeknél kifelé (a borító szélénél, mint a többi), a középen állóknál felváltva
-      const side = Math.abs(im.x) > 1 ? Math.sign(im.x) : (j % 2 ? 1 : -1);
-      const lab = (im.note ? tr(im.note) : (j === 0 && cover ? tr({ hu: 'Borító', en: 'Cover' }) : '')).toUpperCase();
-      const num = two(j + 1) + ' / ' + two(nb);
-      measure.font = `400 ${nsz}px ${FONT}`;
-      const ls = 0.12 * nsz, wOf = t => measure.measureText(t).width + ls * t.length;
-      const L = wOf(num) + (lab ? 12 + 28 + 12 + wOf(lab) : 0) + 8;
-      const x = im.x + side * (im.w / 2 + 18 * f + th / 2);
-      if (Math.abs(x) + th / 2 > vw / 2 - 90) return;                           // ne essen az üvegtest lencséjébe
-      const yc = side < 0 ? im.yc + im.h / 2 - L / 2 : im.yc - im.h / 2 + L / 2;
-      items.push({ kind: 'note', num, lab, size: nsz, w: th, h: L, x, side, yc, of: im });
-    });
-  }
   // KIVEZETÉS (Patrik, Figma: Desktop – 18): a galéria után továbbgörgetve „elhagyjuk a pillt”: az üvegtest felfelé
   // kigördül a képből (sExit-től a görgetéssel együtt megy), alatta a nagy szöveg jön fel szavanként széthúzva, és
   // görgetésre összeáll (mint a leírás); a lap végén a padló a képernyő aljára kerül, a többi projekt pillje a szöveg
@@ -270,21 +246,6 @@ function drawLabel(g, it, q) {
   g.textAlign = it.center ? 'center' : 'left'; g.textBaseline = 'middle';
   g.font = `400 ${it.size * q}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = (0.06 * it.size * q) + 'px';
   g.fillStyle = '#f2f2f2'; g.fillText(it.text, it.center ? it.w * q / 2 : 0, it.h * q / 2);
-}
-// jegyzet a kép mellett, függőlegesen: sorszám (világosabb), rövid vonal, felirat (halványabb)
-function drawNote(g, it, q) {
-  const W = it.w * q, H = it.h * q, sz = it.size * q, ls = 0.12 * sz;
-  g.save(); g.translate(W / 2, H / 2); g.rotate(it.side < 0 ? -Math.PI / 2 : Math.PI / 2);
-  g.textAlign = 'left'; g.textBaseline = 'middle';
-  g.font = `400 ${sz}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = ls + 'px';
-  const wn = g.measureText(it.num).width, wl = it.lab ? g.measureText(it.lab).width : 0, gp = 12 * q, ln = 28 * q;
-  let x = -(wn + (it.lab ? gp + ln + gp + wl : 0)) / 2;
-  g.fillStyle = 'rgba(242,242,242,0.85)'; g.fillText(it.num, x, 0); x += wn;
-  if (it.lab) {
-    g.fillStyle = 'rgba(242,242,242,0.35)'; g.fillRect(x + gp, -0.5 * q, ln, 1 * q);
-    g.fillStyle = 'rgba(242,242,242,0.5)'; g.fillText(it.lab, x + gp + ln + gp, 0);
-  }
-  g.restore();
 }
 // p = 0: minden sor szavai a teljes szélességben, sorkizártan széthúzva; p = 1: középre zárt bekezdés (dW széles).
 // Az alsó sorok kicsit később állnak össze, így a bekezdés alulról felfelé „zárul”.
@@ -385,7 +346,7 @@ function texFromCanvas(cv) {
 // A vászon ezért eleve nagyobb felbontású, és sima lineáris szűréssel kicsinyül.
 function textTex(tex) { tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; return tex; }
 function makeItem(it, k) {
-  const q = Math.min(2, window.devicePixelRatio || 1) * (it.kind === 'title' || it.kind === 'label' || it.kind === 'note' ? 1.5 : 1);   // a széles leírás kisebb felbontással (kockánként újrarajzolódik)
+  const q = Math.min(2, window.devicePixelRatio || 1) * (it.kind === 'title' || it.kind === 'label' ? 1.5 : 1);   // a széles leírás kisebb felbontással (kockánként újrarajzolódik)
   const geo = new THREE.PlaneGeometry(it.w * k, it.h * k, 1, it.flat ? 1 : Math.max(24, Math.min(96, Math.round(it.h / 10))));
   const o = { it, geo, base: geo.attributes.position.array.slice(), holder: new THREE.Group(), lastU: NaN, mats: [], texs: [], played: false };
   group.add(o.holder);
@@ -601,7 +562,7 @@ function makeItem(it, k) {
     if (it.kind === 'img') imageDrawer(it, () => { tex.needsUpdate = true; })(g, q);
     else {
       o.p = it.spread ? 0 : 1;
-      const draw = { title: drawTitle, label: drawLabel, word: drawWord, note: drawNote }[it.kind] || drawDesc;
+      const draw = { title: drawTitle, label: drawLabel, word: drawWord }[it.kind] || drawDesc;
       o.redraw = () => { g.clearRect(0, 0, cv.width, cv.height); draw(g, it, q, o.p); tex.needsUpdate = true; };
       o.redraw();
     }
