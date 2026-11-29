@@ -307,12 +307,12 @@ function clipped(mat, bias) {
         if (uHv > 0.001) {
           vec2 pt = vec2(uPt.x, uFl > 0.5 ? 1.0 - uPt.y : uPt.y);
           vec2 dv = (vUv - pt) * vec2(uAsp, 1.0);
-          float d = length(dv), env = exp(-d * 3.2) * smoothstep(0.0, 0.05, d);
-          float ph = d * 34.0 - uWt * 3.6;
+          float d = length(dv), env = exp(-d * 3.6) * smoothstep(0.0, 0.05, d);
+          float ph = d * 28.0 - uWt * 3.2;
           float edge = smoothstep(0.0, 0.05, vUv.x) * smoothstep(1.0, 0.95, vUv.x) * smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.94, vUv.y);
           float amp = uHv * edge * env;
-          uvW += (dv / max(d, 1e-4)) / vec2(uAsp, 1.0) * sin(ph) * 0.008 * amp;
-          shine = cos(ph) * 0.08 * amp;
+          uvW += (dv / max(d, 1e-4)) / vec2(uAsp, 1.0) * sin(ph) * 0.0045 * amp;
+          shine = cos(ph) * 0.045 * amp;
         }
         if (uBlur.x < 1e-5) sampledDiffuseColor = texture2D( map, uvW );
         else {
@@ -696,6 +696,7 @@ function placeOnPath(o, u, k, B = 0) {
   }
   o.geo.attributes.position.needsUpdate = true;
 }
+let curPrev = null, curSpd = 0;                  // a kurzor előző helye és simított sebessége (a képek hullámzásához)
 let bendB = 0, bendV = 0, bendS = null;          // görgetés-hajlítás: mértéke (px), a görgetés simított sebessége, előző hely
 
 /* ---------- Kockánként ---------- */
@@ -760,6 +761,8 @@ export function updateDrum(dt, s, closing) {
   items.forEach(o => { if (o.it.flat) { words++; spread = Math.max(spread, o.spV === undefined ? 1 : o.spV); } });
   outroT = words && spread < 0.02 && !closing ? outroT + dt : 0;
   floatT += dt;
+  // a kurzor sebessége (px/s, simítva): a képek hullámzása csak mozgó egérnél
+  { const cx = hd.x, cy = hd.y; if (curPrev) { const v = Math.hypot(cx - curPrev.x, cy - curPrev.y) / Math.max(dt, 1e-3); curSpd += (v - curSpd) * (1 - Math.exp(-dt * 12)); } curPrev = { x: cx, y: cy }; }
   // görgetés-hajlítás: a görgetés sebességéből (px/s), lágyan telítődve (legfeljebb ~5,5% képernyőmagasság), időben simítva;
   // megállva rugósan kisimul; mozgáscsökkentésnél nincs
   {
@@ -840,8 +843,10 @@ export function updateDrum(dt, s, closing) {
       // a hullám ereje lágyan jön elő és cseng le, a középpontja kicsit késve követi a kurzort
       if (it.kind === 'img' && o.bias) {
         const over = hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - u) < it.h / 2 && Math.abs(u) < DL.A + it.h / 2;
-        const B = o.bias, e = 1 - Math.exp(-dt * (over ? 3 : 1.6));
-        B.hv.value += ((over ? 1 : 0) - B.hv.value) * e;
+        // csak akkor hullámzik, ha az egér mozog (Patrik: „ha egér nem mozog, akkor ne hullámozzon”): az erő a kurzor
+        // sebességéből jön, megállva ~0,5 s alatt elcsitul
+        const B = o.bias, tg = over ? Math.min(1, curSpd / 700) : 0;
+        B.hv.value += (tg - B.hv.value) * (1 - Math.exp(-dt * (tg > B.hv.value ? 5 : 2.4)));
         if (over) {
           const tx = clamp((hx - it.x - sp) / it.w + 0.5, 0, 1), ty = clamp((hy - u) / it.h + 0.5, 0, 1);
           const f = B.hv.value < 0.03 ? 1 : 1 - Math.exp(-dt * 9);          // új érintésnél ott indul, ahol a kurzor van
