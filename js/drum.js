@@ -297,22 +297,38 @@ function clipped(mat, bias) {
       // frost: valódi, sima elmosás (16 minta spirálban, Gauss-súlyozva, kicsit kicsinyített mip-szintről); a csak
       // mip-szinttel elmosott kép kockás, „pixeles” lett (Patrik: „direkt ennyire pixeles a háttér?”). Videón is működik.
       sh.uniforms.uBias = bias.b; sh.uniforms.uBlur = bias.r;
-      sh.fragmentShader = 'uniform float uBias;\nuniform vec2 uBlur;\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      // folyékony hover (gépen; Patrik: „hullámos legyen inkább, mintha folyékony lenne”): a kurzor alól lassú, finom
+      // hullámgyűrűk futnak szét a kép felületén (a kép a hullám lejtése szerint elcsúszik, és a hullámhegyek kicsit
+      // fényesebbek); a kép szélén (és a lekerekített sarkokon) nincs elmozdulás
+      sh.uniforms.uHv = bias.hv; sh.uniforms.uPt = bias.pt; sh.uniforms.uWt = bias.wt; sh.uniforms.uAsp = bias.asp; sh.uniforms.uFl = bias.fl;
+      sh.fragmentShader = 'uniform float uBias, uHv, uWt, uAsp, uFl;\nuniform vec2 uBlur, uPt;\n' + sh.fragmentShader.replace('#include <map_fragment>',
         THREE.ShaderChunk.map_fragment.replace('vec4 sampledDiffuseColor = texture2D( map, vUv );', `vec4 sampledDiffuseColor;
-        if (uBlur.x < 1e-5) sampledDiffuseColor = texture2D( map, vUv );
+        vec2 uvW = vUv; float shine = 0.0;
+        if (uHv > 0.001) {
+          vec2 pt = vec2(uPt.x, uFl > 0.5 ? 1.0 - uPt.y : uPt.y);
+          vec2 dv = (vUv - pt) * vec2(uAsp, 1.0);
+          float d = length(dv), env = exp(-d * 3.2) * smoothstep(0.0, 0.05, d);
+          float ph = d * 34.0 - uWt * 3.6;
+          float edge = smoothstep(0.0, 0.05, vUv.x) * smoothstep(1.0, 0.95, vUv.x) * smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.94, vUv.y);
+          float amp = uHv * edge * env;
+          uvW += (dv / max(d, 1e-4)) / vec2(uAsp, 1.0) * sin(ph) * 0.008 * amp;
+          shine = cos(ph) * 0.08 * amp;
+        }
+        if (uBlur.x < 1e-5) sampledDiffuseColor = texture2D( map, uvW );
         else {
           vec4 acc = vec4(0.0); float wsum = 0.0;
           for (int i = 0; i < 16; i++) {
             float fi = float(i) + 0.5, rr = sqrt(fi / 16.0), an = fi * 2.39996;
             vec2 o = vec2(cos(an), sin(an)) * rr;
             float w = exp(-2.0 * rr * rr);
-            acc += texture2D( map, vUv + o * uBlur, uBias ) * w; wsum += w;
+            acc += texture2D( map, uvW + o * uBlur, uBias ) * w; wsum += w;
           }
           // a szín az elmosottból (csak az átlátszatlan minták), az alfa (a lekerekített sarok) az élesből: különben a
           // sarkok kitöltődtek (Patrik: „a kép széléről lekerült a lekerekítés”)
-          float sa = texture2D( map, vUv ).a;
+          float sa = texture2D( map, uvW ).a;
           sampledDiffuseColor = vec4(acc.rgb / max(acc.a, 1e-3), sa);
-        }`));
+        }
+        sampledDiffuseColor.rgb *= 1.0 + shine;`));
     }
     sh.fragmentShader = 'uniform vec4 uClip;\nuniform float uClipR;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
       vec2 cq = abs(gl_FragCoord.xy - uClip.xy) - uClip.zw + uClipR;
@@ -351,7 +367,8 @@ function makeItem(it, k) {
   const o = { it, geo, base: geo.attributes.position.array.slice(), holder: new THREE.Group(), lastU: NaN, mats: [], texs: [], played: false };
   group.add(o.holder);
   // a kép frostja (a ráereszkedő szöveg alatt: mip-eltolás, elmosás sugara)
-  o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() } };
+  o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() }, hv: { value: 0 }, pt: { value: new THREE.Vector2(0.5, 0.5) }, wt: { value: 0 },
+    asp: { value: it.w / Math.max(1, it.h) }, fl: { value: it.video ? 1 : 0 } };
   const add = (mat, z, order, geom) => {
     if (!it.flat) clipped(mat, it.kind === 'img' ? o.bias : null);   // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
     const m = onLayer(new THREE.Mesh(geom || o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
@@ -796,27 +813,23 @@ export function updateDrum(dt, s, closing) {
         fy = 4.5 * Math.sin(th); fx = 2.7 * Math.cos(th);              // Patrik: „picit jobban mozoghatnak” (előtte 2,5 / 1,5 px)
         rx = 0.016 * Math.cos(th); ry = 0.011 * Math.sin(th);
       }
-      // Benyomás (gépen, Patrik: „hover effekt … pl. bemélyedik egy kicsit”): a kép fölött, mint egy lebegő üveglap, amit
-      // megnyomnak: a kurzor alatti része hátrabillen, az egész kicsit hátrébb süllyed és enyhén sötétebb; elhagyva rugósan
-      // (kicsit túllendülve) visszajön. A billenés a kép közepe körül (a forgatás a képernyő közepén lévő tengely körül
-      // menne, ezt a mélységben visszatoljuk).
-      let pz = 0, pr = 0;
-      if (it.kind === 'img') {
+      // Folyékony hover (gépen; Patrik: „hullámos legyen inkább, mintha folyékony lenne”; előtte a kép hátrabillent és
+      // süllyedt, mint egy megnyomott üveglap): a kép fölött a kurzor alól hullámgyűrűk futnak szét (a shader a clipped-ben);
+      // a hullám ereje lágyan jön elő és cseng le, a középpontja kicsit késve követi a kurzort
+      if (it.kind === 'img' && o.bias) {
         const over = hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - u) < it.h / 2 && Math.abs(u) < DL.A + it.h / 2;
-        const nx = over ? clamp((hx - it.x - sp) / (it.w / 2), -1, 1) : 0, ny = over ? clamp((hy - u) / (it.h / 2), -1, 1) : 0;
-        if (!o.pr) o.pr = { p: 0, vp: 0, x: 0, vx: 0, y: 0, vy: 0 };
-        const P = o.pr, K = 150, D = 17, h = Math.min(dt, 0.05);
-        P.vp += ((over ? 1 : 0) - P.p) * K * h - P.vp * D * h; P.p += P.vp * h;
-        P.vx += (nx - P.x) * K * h - P.vx * D * h; P.x += P.vx * h;
-        P.vy += (ny - P.y) * K * h - P.vy * D * h; P.y += P.vy * h;
-        pr = P.p;
-        const tilt = 0.045 * Math.min(1, 900 / Math.max(it.w, it.h));      // nagy képen kisebb szög (a széle ne menjen túl mélyre)
-        ry += tilt * P.x * Math.max(0, pr); rx -= tilt * P.y * Math.max(0, pr);
-        pz = -vh * 0.03 * pr;
+        const B = o.bias, e = 1 - Math.exp(-dt * (over ? 3 : 1.6));
+        B.hv.value += ((over ? 1 : 0) - B.hv.value) * e;
+        if (over) {
+          const tx = clamp((hx - it.x - sp) / it.w + 0.5, 0, 1), ty = clamp((hy - u) / it.h + 0.5, 0, 1);
+          const f = B.hv.value < 0.03 ? 1 : 1 - Math.exp(-dt * 9);          // új érintésnél ott indul, ahol a kurzor van
+          B.pt.value.x += (tx - B.pt.value.x) * f; B.pt.value.y += (ty - B.pt.value.y) * f;
+        }
+        if (B.hv.value > 0.001) B.wt.value += dt;
       }
       o.holder.rotation.x = rx; o.holder.rotation.y = ry;
-      o.holder.position.set((it.x + sp + fx) * k, fy * k, (pz - u * Math.sin(rx)) * k);
-      let a = ca * (1 - 0.07 * clamp(pr, 0, 1));
+      o.holder.position.set((it.x + sp + fx) * k, fy * k, -u * Math.sin(rx) * k);
+      let a = ca;
       if (it.kind === 'label') {                     // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
         const over = hov && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
