@@ -173,7 +173,7 @@ export function drumLayout(o) {
   // lágy, nagy derengés a háttérre, mint egy tévé mögötti háttérvilágítás (kind 'glow', a kép mögött, additívan)
   const imgs = items.filter(i => i.kind === 'img');
   const GP = mob ? 48 : Math.max(70, 130 * f);
-  imgs.forEach(im => items.push({ kind: 'glow', of: im, w: im.w + 2 * GP, h: im.h + 2 * GP, x: im.x, yc: im.yc, pad: GP, gk: im.big ? 0.42 : 0.3 }));
+  imgs.forEach(im => items.push({ kind: 'glow', of: im, w: im.w + 2 * GP, h: im.h + 2 * GP, x: im.x, yc: im.yc, pad: GP, gk: im.big ? 0.2 : 0.13 }));
   // JEGYZETEK a nagy képek mellett (kis, nagybetűs felirat, mint egy műszaki adatlapon): sorszám / összes, vonal, mi látszik
   // a képen (a config `note`-ja; a borítónál „Borító”); felváltva bal oldalt (alulról felfelé olvasva, a kép alsó
   // sarkától) és jobb oldalt (fentről lefelé, a felső sarkától). Telefonon nincs (nincs mellette hely).
@@ -283,24 +283,20 @@ function drawNote(g, it, q) {
   }
   g.restore();
 }
-// fényudvar: a kép kicsinyített színei (kis vászon), a képen kívül lágyan elfogyva; a test körvonalára vágva
+// fényudvar: a kép fő színe (egyetlen, fényként használható szín), a képen kívül lágyan elfogyva; a test körvonalára vágva
 const glowVS = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const glowFS = /* glsl */`
   precision highp float;
   varying vec2 vUv;
-  uniform sampler2D uMap; uniform vec2 uPad; uniform float uOp; uniform vec4 uClip; uniform float uClipR;
+  uniform vec3 uCol; uniform vec2 uPad; uniform float uOp; uniform vec4 uClip; uniform float uClipR;
   void main() {
     vec2 iu = (vUv - 0.5) * (1.0 + 2.0 * uPad) + 0.5;              // a kép saját uv-je (a kép szélén 0 / 1)
     vec2 dd = max(abs(iu - 0.5) - 0.5, 0.0) / uPad;                 // a képen kívül: 0 a kép szélén, 1 a derengés szélén
     float r = length(dd);
     float fall = exp(-2.4 * r) * (1.0 - smoothstep(0.55, 1.0, r));
-    vec2 su = clamp(iu, 0.03, 0.97), o = vec2(0.07, 0.09);
-    vec3 c = texture2D(uMap, su).rgb * 0.4
-      + (texture2D(uMap, su + vec2(o.x, 0.0)).rgb + texture2D(uMap, su - vec2(o.x, 0.0)).rgb
-       + texture2D(uMap, su + vec2(0.0, o.y)).rgb + texture2D(uMap, su - vec2(0.0, o.y)).rgb) * 0.15;
     vec2 cq = abs(gl_FragCoord.xy - uClip.xy) - uClip.zw + uClipR;
     float csd = length(max(cq, 0.0)) + min(max(cq.x, cq.y), 0.0) - uClipR;
-    gl_FragColor = vec4(c * 1.2, fall * uOp * clamp(0.5 - csd, 0.0, 1.0));
+    gl_FragColor = vec4(uCol, fall * uOp * clamp(0.5 - csd, 0.0, 1.0));
   }`;
 // p = 0: minden sor szavai a teljes szélességben, sorkizártan széthúzva; p = 1: középre zárt bekezdés (dW széles).
 // Az alsó sorok kicsit később állnak össze, így a bekezdés alulról felfelé „zárul”.
@@ -413,28 +409,40 @@ function makeItem(it, k) {
     o.holder.add(m); o.mats.push(mat);
   };
   if (it.kind === 'glow') {
-    // fényudvar: a kép színeit egy kis vászonra kicsinyítjük (lágy, egyenletes), videónál lejátszás közben frissül
-    const im0 = it.of, cw = 40, ch = Math.max(8, Math.round(40 * im0.h / im0.w));
-    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
-    const g = cv.getContext('2d'), tex = textTex(texFromCanvas(cv));
-    const paint = src => {
-      const sw = src.videoWidth || src.naturalWidth || src.width, sh = src.videoHeight || src.naturalHeight || src.height;
-      if (!sw || !sh) return;
-      const sc = Math.max(cw / sw, ch / sh);
-      try { g.drawImage(src, (cw - sw * sc) / 2, (ch - sh * sc) / 2, sw * sc, sh * sc); tex.needsUpdate = true; } catch (_) {}
-    };
-    if (im0.src) { const im = new Image(); im.onload = () => paint(im); im.src = im0.src; }
-    if (im0.vid) { o.glowVid = im0.vid; o.glowPaint = paint; o.glowT = 0; }
-    o.gu = { uMap: { value: tex }, uPad: { value: new THREE.Vector2(it.pad / im0.w, it.pad / im0.h) }, uOp: { value: 0 }, uClip: clipU.uClip, uClipR: clipU.uClipR };
+    // fényudvar: a kép fő színe, fényként használható fényerőre hozva, így minden kép egyformán ad fényt (Patrik: a
+    // fekete szélű képek a szélük színéből nem adtak fényt, csak a világos borító, ez „buggosnak” hatott; a videó
+    // kockáiból frissített fény a GIF-nél zavaróan ugrált): a kép (videónál a poszter) világos, telített képpontjainak
+    // súlyozott átlaga, a legerősebb csatornája 1-re hozva, kicsit a fehér felé; fekete-fehér képnél semleges fehér
+    const im0 = it.of;
+    o.gu = { uCol: { value: new THREE.Vector3(1, 1, 1) }, uPad: { value: new THREE.Vector2(it.pad / im0.w, it.pad / im0.h) }, uOp: { value: 0 }, uClip: clipU.uClip, uClipR: clipU.uClipR };
+    if (im0.src) {
+      const im = new Image();
+      im.onload = () => {
+        try {
+          const cw = 32, ch = 20, cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+          const g = cv.getContext('2d'); g.drawImage(im, 0, 0, cw, ch);
+          const d = g.getImageData(0, 0, cw, ch).data;
+          let r = 0, gg = 0, b = 0, ws = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            const R = d[i] / 255, G = d[i + 1] / 255, B = d[i + 2] / 255, mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+            const w = mx * mx * (0.4 + (mx - mn)) + 1e-4;                     // a világos és a telített képpontok számítanak
+            r += R * w; gg += G * w; b += B * w; ws += w;
+          }
+          const c = [r / ws, gg / ws, b / ws], m = Math.max(...c, 1e-3);
+          o.gu.uCol.value.set(...c.map(v => lerp(1, v / m, 0.75)));
+        } catch (_) {}
+      };
+      im.src = im0.src;
+    }
     const mat = new THREE.ShaderMaterial({ vertexShader: glowVS, fragmentShader: glowFS, uniforms: o.gu, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     const m = onLayer(new THREE.Mesh(o.geo, mat), LAYER_BG); m.position.z = -0.002; m.renderOrder = -1; m.frustumCulled = false;
-    o.holder.add(m); o.mats.push(mat); o.texs.push(tex);
+    o.holder.add(m); o.mats.push(mat);
   } else if (it.video) {
     // videó: a kerekített sarkokat alfa-maszk adja, a belső ragyogás egy átlátszó réteg fölötte
     const v = document.createElement('video');
     v.muted = true; v.playsInline = true; v.preload = 'auto'; v.loop = !!it.loop;     // loop: GIF-szerű, ismétlődő videó
     v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
-    v.src = it.video; it.vid = v;                    // a fényudvar is ebből frissül
+    v.src = it.video;
     // a DOM-ban (láthatatlanul) tartjuk: a leválasztott videót némely böngésző nem játssza le, vagy nem ad új kockát
     v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:-1';
     v.setAttribute('aria-hidden', 'true');
@@ -874,10 +882,7 @@ export function updateDrum(dt, s, closing) {
       let a = ca;
       // nagyító kurzor: a kép (a pálya sík részén) fölött a kurzor lencsévé nő (cursor.js)
       if (it.kind === 'img' && hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - u) < it.h / 2 && Math.abs(u) < DL.A + it.h / 2) loupe = true;
-      if (o.gu) {                                    // fényudvar: videónál lejátszás közben ~7-szer másodpercenként frissül
-        o.gu.uOp.value = a * it.gk;
-        if (o.glowVid && !o.glowVid.paused && (o.glowT += dt) > 0.14) { o.glowT = 0; o.glowPaint(o.glowVid); }
-      }
+      if (o.gu) o.gu.uOp.value = a * it.gk;         // fényudvar
       if (it.kind === 'label') {                     // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
         const over = hov && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
