@@ -790,15 +790,33 @@ export function updateDrum(dt, s, closing) {
       // a saját ütemében, nagyobban lebegett, még előtte cikcakkban váltakoztak: „elszédülök”). A fázis a képernyőn
       // elfoglalt helytől függ (hullámhossz 1,8 képernyő, ~11 mp-es ütem), így az egymás alatti elemek egy hullám
       // részeként, kis késéssel követik egymást: pár px fel-le és oldalra, alig érezhető dőléssel. Mozgáscsökkentésnél nincs.
-      let fx = 0, fy = 0;
+      let fx = 0, fy = 0, rx = 0, ry = 0;
       if (!reduced) {
         const th = floatT * 0.57 - 6.2832 * u / (vh * 1.8);
         fy = 4.5 * Math.sin(th); fx = 2.7 * Math.cos(th);              // Patrik: „picit jobban mozoghatnak” (előtte 2,5 / 1,5 px)
-        o.holder.rotation.x = 0.016 * Math.cos(th);
-        o.holder.rotation.y = 0.011 * Math.sin(th);
+        rx = 0.016 * Math.cos(th); ry = 0.011 * Math.sin(th);
       }
-      o.holder.position.set((it.x + sp + fx) * k, fy * k, 0);
-      let a = ca;
+      // Benyomás (gépen, Patrik: „hover effekt … pl. bemélyedik egy kicsit”): a kép fölött, mint egy lebegő üveglap, amit
+      // megnyomnak: a kurzor alatti része hátrabillen, az egész kicsit hátrébb süllyed és enyhén sötétebb; elhagyva rugósan
+      // (kicsit túllendülve) visszajön. A billenés a kép közepe körül (a forgatás a képernyő közepén lévő tengely körül
+      // menne, ezt a mélységben visszatoljuk).
+      let pz = 0, pr = 0;
+      if (it.kind === 'img') {
+        const over = hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - u) < it.h / 2 && Math.abs(u) < DL.A + it.h / 2;
+        const nx = over ? clamp((hx - it.x - sp) / (it.w / 2), -1, 1) : 0, ny = over ? clamp((hy - u) / (it.h / 2), -1, 1) : 0;
+        if (!o.pr) o.pr = { p: 0, vp: 0, x: 0, vx: 0, y: 0, vy: 0 };
+        const P = o.pr, K = 150, D = 17, h = Math.min(dt, 0.05);
+        P.vp += ((over ? 1 : 0) - P.p) * K * h - P.vp * D * h; P.p += P.vp * h;
+        P.vx += (nx - P.x) * K * h - P.vx * D * h; P.x += P.vx * h;
+        P.vy += (ny - P.y) * K * h - P.vy * D * h; P.y += P.vy * h;
+        pr = P.p;
+        const tilt = 0.045 * Math.min(1, 900 / Math.max(it.w, it.h));      // nagy képen kisebb szög (a széle ne menjen túl mélyre)
+        ry += tilt * P.x * Math.max(0, pr); rx -= tilt * P.y * Math.max(0, pr);
+        pz = -vh * 0.03 * pr;
+      }
+      o.holder.rotation.x = rx; o.holder.rotation.y = ry;
+      o.holder.position.set((it.x + sp + fx) * k, fy * k, (pz - u * Math.sin(rx)) * k);
+      let a = ca * (1 - 0.07 * clamp(pr, 0, 1));
       if (it.kind === 'label') {                     // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
         const over = hov && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
