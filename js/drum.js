@@ -497,6 +497,17 @@ function imageDrawer(it, onLoad) {
       g.save(); rrPath(g, 0, 0, W, H, r); g.clip(); g.globalAlpha = 0.95;
       g.drawImage(im, (W - iw) / 2, (H - ih) / 2, iw, ih);
       g.restore();
+      // sötét-e a kép felső és alsó széle (a belső parallaxishoz: a sötét szélű kép nagyítás nélkül tolódhat, a szélén a
+      // sötét sor ismétlődik; a világosnál ráhagyás kell, ami a széleket kicsit levágja)
+      try {
+        const hh = Math.max(1, Math.round(H * 0.01)), x0 = Math.round(W * 0.1), ww = Math.max(1, Math.round(W * 0.8));
+        let sum = 0, n = 0;
+        for (const y0 of [0, Math.round(H) - hh]) {
+          const dta = g.getImageData(x0, y0, ww, hh).data;
+          for (let i = 0; i < dta.length; i += 16) { sum += (dta[i] * 0.3 + dta[i + 1] * 0.59 + dta[i + 2] * 0.11) / 255; n++; }
+        }
+        it.darkEdge = n > 0 && sum / n < 0.12;
+      } catch (_) { it.darkEdge = false; }
       onLoad();
     };
     im.src = it.src;
@@ -525,9 +536,12 @@ function clipped(mat, bias, lod) {
       // (uTr: a nyom pontjai, x / y a kép uv-jében, z / w az elhúzás iránya és mértéke; uTs: az erejük); a kép szélén (és
       // a lekerekített sarkokon) nincs elmozdulás
       sh.uniforms.uTr = bias.tr; sh.uniforms.uTs = bias.ts; sh.uniforms.uAsp = bias.asp; sh.uniforms.uFl = bias.fl;
-      sh.fragmentShader = 'uniform float uBias, uAsp, uFl;\nuniform vec2 uBlur;\nuniform vec4 uTr[8];\nuniform float uTs[8];\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      // belső parallaxis (uPx: x a nagyítás a kereten belül, y a tartalom függőleges eltolása uv-ben): a kép tartalma
+      // lassabban mozog, mint a lekerekített kerete, mintha ablakon át látnánk; a keret formája (az alfa) marad
+      sh.uniforms.uPx = bias.px;
+      sh.fragmentShader = 'uniform float uBias, uAsp, uFl;\nuniform vec2 uBlur, uPx;\nuniform vec4 uTr[8];\nuniform float uTs[8];\n' + sh.fragmentShader.replace('#include <map_fragment>',
         THREE.ShaderChunk.map_fragment.replace('vec4 sampledDiffuseColor = texture2D( map, vUv );', `vec4 sampledDiffuseColor;
-        vec2 uvW = vUv; float shine = 0.0;
+        vec2 uvW = (vUv - 0.5) / uPx.x + 0.5 + vec2(0.0, uFl > 0.5 ? -uPx.y : uPx.y); float shine = 0.0;
         if (uTs[0] + uTs[2] + uTs[5] > 0.0005) {
           vec2 disp = vec2(0.0);
           for (int i = 0; i < 8; i++) {
@@ -541,7 +555,7 @@ function clipped(mat, bias, lod) {
           uvW -= disp;
           shine = length(disp * vec2(uAsp, 1.0)) * 4.0;
         }
-        if (uBlur.x < 1e-5) sampledDiffuseColor = texture2D( map, uvW );
+        if (uBlur.x < 1e-5) { sampledDiffuseColor = texture2D( map, uvW ); sampledDiffuseColor.a = texture2D( map, vUv ).a; }
         else {
           vec4 acc = vec4(0.0); float wsum = 0.0;
           for (int i = 0; i < 16; i++) {
@@ -603,7 +617,8 @@ function makeItem(it, k) {
   group.add(o.holder);
   // a kép frostja (a ráereszkedő szöveg alatt: mip-eltolás, elmosás sugara)
   o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() }, tr: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
-    ts: { value: new Array(8).fill(0) }, asp: { value: it.w / Math.max(1, it.h) }, fl: { value: it.video ? 1 : 0 } };
+    ts: { value: new Array(8).fill(0) }, asp: { value: it.w / Math.max(1, it.h) }, fl: { value: it.video ? 1 : 0 },
+    px: { value: new THREE.Vector2(1, 0) } };
   const add = (mat, z, order, geom) => {
     if (!it.flat) clipped(mat, it.kind === 'img' ? o.bias : null, mat.userData.lod);   // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
     const m = onLayer(new THREE.Mesh(geom || o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
@@ -831,18 +846,20 @@ function makeItem(it, k) {
     // a képernyő aljáig fokozatosan nő, legfeljebb 1,2 betűméretnyi, de úgy, hogy a sor kiférjen (a hosszabb sorok így lent
     // a képernyő szélességéig nyílnak). A görgetés (a lap simított helye) vezeti, időben nem késik: ahogy a sor feljebb ér,
     // úgy csukódik össze; a betűk a sor közepéhez képest nyílnak szét (középre zárt sorok).
-    o.setTrack = u => {
+    // B: a görgetés-hajlítás pillanatnyi mértéke (bendB): gyors görgetésnél minden sor kicsit szétnyílik (legfeljebb a
+    // maximális betűköz ~55%-áig), megállva ugyanazzal a rugóval visszacsukódik (Patrik a javaslatok közül kérte)
+    o.setTrack = (u, B = 0) => {
       const pa = o.geo.attributes.position, ca = o.geo.attributes.color;
       if (!pa || !DL) return;
-      const vh = DL.vh, W = it.w, Wmax = DL.vw - (DL.mob ? 28 : 140);
+      const vh = DL.vh, W = it.w, Wmax = DL.vw - (DL.mob ? 28 : 140), ve = reduced ? 0 : Math.min(1, Math.abs(B) / (vh * 0.13));
       words.forEach(wd => {
         const yb = -u - (wd.y0 + wd.y1) / 2 / k;                       // a sor a képernyő közepe alatt ennyivel (px)
-        const t = THREE.MathUtils.smoothstep(yb, vh * 0.04, vh * 0.5), f = t * t * (1.4 - 0.4 * t);
+        const t = THREE.MathUtils.smoothstep(yb, vh * 0.04, vh * 0.5), f0 = t * t * (1.4 - 0.4 * t), f = f0 + (1 - f0) * 0.55 * ve;
         const sMax = Math.min(it.ds * 1.2, Math.max(0, (Wmax - wd.lw) / Math.max(1, wd.N - 1)));
         const x = wd.xa + wd.w / 2 + (wd.ci - (wd.N - 1) / 2) * sMax * f;
         const hw = wd.w / 2 + mg, hh = (wd.y0 - wd.y1) / 2, ym = (wd.y0 + wd.y1) / 2;
         rectWord(wd, (x - hw - W / 2) * k, (x + hw - W / 2) * k, (x - hw - W / 2) * k, (x + hw - W / 2) * k, ym + hh, ym - hh);
-        alphaWord(wd, 0.62 + 0.38 * (1 - f), 0, null);
+        alphaWord(wd, 0.62 + 0.38 * (1 - f0), 0, null);
       });
       pa.needsUpdate = true; ca.needsUpdate = true; o.lastU = NaN;
     };
@@ -949,7 +966,7 @@ function makeItem(it, k) {
     o.settling = () => !!S.pjLiquid && o.p < 0.999;                     // hullámzás: a széthúzott szöveg kockánként frissül
     o.redraw = () => {                                                  // a betű betöltése után újra
       o.layoutWords();
-      if (it.letters) { if (o.tU !== undefined) o.setTrack(o.tU); }
+      if (it.letters) { if (o.tU !== undefined) o.setTrack(o.tU, o.tB || 0); }
       else if (it.fx) o.setFx(TEXT_FLOW ? 1 + (o.fv ?? -1) : (o.gv || 0));
       else if (TEXT_FLOW) o.setFlow(o.fv === undefined ? -1 : o.fv);
       else o.setP(o.p);
@@ -1173,7 +1190,7 @@ export function updateDrum(dt, s, closing) {
       return;
     }
     if (it.spread && it.letters && o.setTrack) {     // az ismertető: a sorok betűköze a helyükből (görgetésre összecsukódik)
-      if (o.tU === undefined || Math.abs(u - o.tU) > 0.25) { o.tU = u; o.setTrack(u); }
+      if (o.tU === undefined || Math.abs(u - o.tU) > 0.25 || Math.abs(bendB - (o.tB || 0)) > 0.3) { o.tU = u; o.tB = bendB; o.setTrack(u, bendB); }
     } else if (it.spread && it.fx && !TEXT_FLOW) {         // a képek közti szövegek saját megjelenése (setFx), a görgetés vezeti
       const gt = u < 0 ? THREE.MathUtils.smoothstep(u, -vh * 0.58, -vh * 0.04) : 1 + THREE.MathUtils.smoothstep(u, vh * 0.16, vh * 0.48);
       o.gv = o.gv === undefined ? gt : o.gv + (gt - o.gv) * (1 - Math.exp(-6 * dt));
@@ -1254,6 +1271,13 @@ export function updateDrum(dt, s, closing) {
       // mindig a kurzornál van (pontosan követi), ~40 ms-onként egy másolat marad hátra, és mind lágyan elhalványul; az
       // elhúzás iránya és mértéke a kurzor (simított) sebességéből, felülről korlátozva. Görgetés és húzás közben nincs új
       // nyom (Patrik: „húzáskor remeg a kép”: a kép mozgott a kurzor alatt). Álló egérnél nincs elhúzás, a nyom elhalványul.
+      // belső parallaxis (Patrik a javaslatok közül kérte): a nagy képeken a tartalom 8%-kal nagyobb a keretnél, és a kép
+      // helyével arányosan, legfeljebb a ráhagyás ~80%-ával tolódik: lent kicsit feljebb, fent kicsit lejjebb ül a keretben
+      // (a sötét szélű képek és a videók nagyítás nélkül, ~3%-kal tolódnak: a betűs plakátok szélén a szöveg nem vágódik le)
+      if (it.big && o.bias) {
+        const dark = it.darkEdge || it.video, PZ = dark ? 1 : 1.08, room = dark ? 0.03 : (1 - 1 / PZ) / 2 * 0.8;
+        o.bias.px.value.set(PZ, reduced ? 0 : room * clamp(u / (vh * 0.9), -1, 1));
+      }
       if (it.kind === 'img' && o.bias) {
         const over = hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - ur) < it.h / 2 && Math.abs(ur) < DL.A + it.h / 2;
         const still = 1 - clamp(Math.abs(bendV) / (vh * 0.25), 0, 1);
