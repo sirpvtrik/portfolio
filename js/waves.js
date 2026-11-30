@@ -11,7 +11,9 @@ import { waveVS, waveFS } from './shaders/waves.js';
 export const WU = { uTime: { value: 0 }, uAmp: { value: 0 }, uPush: { value: 0 }, uGain: { value: 1 }, uReact: { value: 1.2 }, uBeat: { value: 0 }, uRes: U.uRes, uBands: { value: [0, 0, 0, 0, 0, 0] }, uFlowY: { value: 0 }, uStyle: { value: 0 }, uShift: { value: 0 }, uMid: { value: 0 }, uHigh: { value: 0 }, uReachN: { value: 2 },
   uPalA: { value: [0, 1, 2].map(() => new THREE.Vector3(0.95, 0.96, 1.0)) }, uPalB: { value: [0, 1, 2].map(() => new THREE.Vector3(0.95, 0.96, 1.0)) }, uColFront: { value: 1.2 }, uRise: { value: 0 }, uFlash: { value: 0 }, uFront: { value: 2 },
   // egérfény (js/cursor.js állítja): a nyom pontjai pixelben, a mozgás energiája és a kurzor kis fénye
-  uCur: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector2(-9999, -9999)) }, uCurE: { value: 0 }, uCurB: { value: 0 }, uCurV: { value: new THREE.Vector2() } };
+  uCur: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector2(-9999, -9999)) }, uCurE: { value: 0 }, uCurB: { value: 0 }, uCurV: { value: new THREE.Vector2() },
+  // körbeölelés (teszt): a szalagok a projekt-test keretét követik (setWaveFrame); 0 → a régi, szélen futó hullám
+  uFrame: { value: new THREE.Vector4(0, 0, 1, 1) }, uFrameR: { value: 0 }, uFrameRf: { value: 0 }, uWrap: { value: 0 }, uHug: { value: 0 }, uHugReach: { value: 0.4 } };
 const waveMat = new THREE.ShaderMaterial({
   uniforms: WU, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
   extensions: { derivatives: true }, side: THREE.DoubleSide,
@@ -39,7 +41,38 @@ export function updateWaves(dt) {
   // a négyszögek szélessége: a Folyékony stílus legfeljebb 0,40 egységnyire ér be (plusz a Középre eltolás); a régi
   // stílusok messzebbre érnek, azoknál a teljes képernyő
   const W = U.uRes.value.x, H = U.uRes.value.y, sh = WU.uShift.value * Math.max(0, 0.5 * W / H - 0.25);
-  WU.uReachN.value = S.wstyle === 2 ? Math.min(2, (0.41 + sh) * Math.min(H, W * 1.6) / W * 2) : 2;
+  updateHug(dt, W, H);
+  // körbeölelve a felső / alsó él mentén is futnak: ilyenkor oldalanként a képernyő fele (a shader a kerettől messze kilép)
+  WU.uReachN.value = S.wstyle === 2 ? (WU.uHug.value > 0 ? 1 : Math.min(2, (0.41 + sh) * Math.min(H, W * 1.6) / W * 2)) : 2;
+}
+
+/* ---------- Körbeölelés (teszt; Patrik: „picit körbeölelje a pill keretet”) ----------
+   A projekt-oldalon (henger, js/drum.js) a szalagok a kinőtt pill-test keretét követik: a sarkoknál nagy ívben befordulnak,
+   és a felső / alsó él mentén még egy darabon továbbfutnak (Glass panel „Körbeölelés”: 0 = ki, a régi szélen futó hullám;
+   a nagyobb érték messzebbre fut a felső / alsó élen). A test nyitásával együtt hajlik át, csukáskor vissza.
+   A szalag külső széle a test szélére tapad (a sarokban a test valódi ívére), csak a belső széle hullámzik (Patrik: „a szélén
+   ne legyen gap … a hullám tapadjon a szélére, és úgy folyjon rá”).
+   f: { cx, cy, hw, hh, r } a test végső kerete és sarokíve eszköz-pixelben (alulról mérve), amount: 0 → 1 (a test kinövése); null = nincs */
+let hugT = 0, hugV = 0, frame = null;
+export function setWaveFrame(f, amount = 1) {
+  frame = f; hugT = f ? amount : 0;
+}
+function updateHug(dt, W, H) {
+  hugV = damp(hugV, S.wstyle === 2 && S.whug > 0 ? hugT : 0, 8, dt);
+  if (hugV < 1e-3) hugV = 0;
+  const g = hugV, f = frame || { cx: W / 2, cy: H / 2, hw: W / 2, hh: H / 2, r: 0 };
+  // a keret a képernyőből a test keretébe hajlik át (g = 0-nál pontosan a régi hullám)
+  const hw = W / 2 + (f.hw - W / 2) * g, hh = H / 2 + (f.hh - H / 2) * g;
+  WU.uFrame.value.set(W / 2 + (f.cx - W / 2) * g, H / 2 + (f.cy - H / 2) * g, hw, hh);
+  const Hs = Math.min(H, W * 1.6);
+  // a vezető sarokív sugara: a szalagok vastagságánál nagyobb (különben a belső szélük a sarok átlójánál megtörne), de elférjen;
+  // a szalag külső széle ettől függetlenül a test valódi sarokívét követi (uFrameRf)
+  const R1 = Math.min(0.24 * Hs, 0.95 * Math.min(hw, hh));
+  WU.uFrameR.value = R1 * g;
+  WU.uFrameRf.value = Math.min(f.r, R1) * g;
+  WU.uHugReach.value = Math.min(0.4, R1 / Hs * 0.9);
+  WU.uWrap.value = g * (S.whug / 100) * 0.9 * Math.max(0, hw - R1);
+  WU.uHug.value = g;
 }
 
 /* ---------- Hullám-szín: a projekt palettájára vált (fentről lefelé végigfutó átmenettel), visszalépéskor vissza fehérre ----------

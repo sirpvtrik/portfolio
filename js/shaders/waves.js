@@ -22,6 +22,14 @@ export const waveFS = /* glsl */`
   uniform vec2 uRes;
   uniform float uBands[6];
   uniform float uMid, uHigh;   // a közép- és a magas hangok szintje (0 → 1): ettől fodrozódik a folyékony szalag
+  // Körbeölelés (teszt, csak a Folyékony stílusnál; js/waves.js setWaveFrame): a projekt-oldalon a szalagok a pill-test
+  // keretét követik, a sarkoknál ívben befordulnak, és a felső / alsó él mentén még egy darabon továbbfutnak.
+  // uHug = 0 → a régi, a képernyő szélén futó hullám (a keret ekkor maga a képernyő, sarokív és továbbfutás nélkül)
+  uniform vec4 uFrame;    // a keret: középpont és fél szélesség / magasság (eszköz-pixel, alulról mérve)
+  uniform float uFrameR;  // a szalagok vezető ívének sugara a sarkokban (px)
+  uniform float uFrameRf; // a test valódi sarokívének sugara (px): a szalag külső széle ezt követi
+  uniform float uWrap;    // ennyit futnak tovább a sarkon túl, a felső / alsó él mentén (px)
+  uniform float uHug, uHugReach;   // uHugReach: eddig ér be a hullám (képernyő-egységben), a keret-koordináták varrata előtt
   varying float vSide;
   // a spektrum 6 sávból, harang-görbékkel összemosva → teljesen sima, nincs lépcső a vonalon
   float specAt(float m) {
@@ -126,7 +134,7 @@ export const waveFS = /* glsl */`
   // a hossza mentén fel-felerősödő fényes él, a testen ferdén végigvándorló, egyik oldalán éles szélű tükröződés.
   // Zene: a basszus kilengeti és megduzzasztja, a közép hangok végigfutó hullámokat, a magasak apró fodrokat és
   // csillanást adnak (zene nélkül sima, nyugodt üveg). Olcsó: képpontonként ~20 szögfüggvény, Newton-lépés nélkül.
-  vec4 strand(float xe, float yy, float env, float Hs, float k, float sp, float beat, vec3 pal0, vec3 pal1) {
+  vec4 strand(float xe, float yy, float env, float Hs, float k, float sp, float beat, vec3 pal0, vec3 pal1, float gap) {
     float t = uTime + k * 4.3 + vSide * 1.9;
     float mid = uMid * uReact, high = uHigh * uReact;
     // középvonal: lassú, nagy ívek (a basszus kilengeti) + a hangsávok helyi kidomborodása + végigfutó hullámok
@@ -141,9 +149,23 @@ export const waveFS = /* glsl */`
     float w = (0.009 + (0.05 - k * 0.028) * (0.08 + 0.92 * ct * ct)) * (1.0 + beat * 0.45 + sp * 0.5);
     // fodrok a két szélen (külön fázissal): a magas hangokra
     float rp = 0.0012 * (0.12 + high * 9.0 + mid * 2.5 + sp * 3.0);
-    float a = env * (c - w + sin(yy * 31.0 - t * 3.3 + k) * rp);
-    float b = env * (c + w + sin(yy * 27.0 + t * 2.9 + k * 2.0) * rp);
-    float sl = dFdy(a + b) * 0.5 * Hs;                                 // a szalag dőlése (a képernyő-deriváltból)
+    float ra = sin(yy * 31.0 - t * 3.3 + k) * rp, rb = sin(yy * 27.0 + t * 2.9 + k * 2.0) * rp;
+    float a = env * (c - w + ra);
+    float b = env * (c + w + rb);
+    if (uHug > 0.0) {
+      // körbeölelve (Patrik: „a hullám tapadjon a szélére, és úgy folyjon rá”): a külső széle a test szélén fekszik (a sarokban
+      // a valódi ívén), csak a belső széle hullámzik; a vastagsága a csavarodásból és a régi kilengésből (ahol a régi szalag
+      // beljebb lendült, ott ez vastagabb), a basszus és a hangsávok itt is megduzzasztják
+      float th = w * 1.5 + max(c - 0.06, 0.0) * 0.7 + k * 0.012;
+      th -= max(th - 0.08, 0.0) * max(th - 0.08, 0.0) / (max(th - 0.08, 0.0) + 0.04);   // lágy korlát (a sarokív sugarán belül)
+      float a1 = env * ra * 0.4 - gap / Hs;
+      float b1 = env * (th + rb);
+      a = mix(a, a1, uHug); b = mix(b, b1, uHug);
+    }
+    float m2 = (a + b) * 0.5;                                          // a szalag dőlése (a képernyő-deriváltból; a és b csak a hossz
+    float sl = length(vec2(dFdx(m2), dFdy(m2))) * Hs;                  // mentén változik, így a gradiens a szalag irányába mutat)
+    sl = sl < 3.0 ? sl : 3.0;   // korlát: a keret-koordináták varratánál (a sarok átlója, a kilépés határa) a derivált ugrik, és
+                                // korlát nélkül ott pontozott fényvonal rajzolódott (NaN-ra is 3)
     float inv = Hs / sqrt(1.0 + sl * sl);
     float da = (xe - a) * inv, db = (b - xe) * inv;                    // távolság a két széltől, pixelben (belül pozitív)
     float inside = smoothstep(-0.8, 0.8, da) * smoothstep(-0.8, 0.8, db);
@@ -173,21 +195,52 @@ export const waveFS = /* glsl */`
     vec3 col = (lines * mix(pal0, vec3(1.0), 0.55) + (body + glow) * pal1) * dim;
     return vec4(col, inside);
   }
+  // a keret menti koordináták: x = befelé mért távolság a vezető (nagy sugarú sarkokkal lekerekített) téglalaptól,
+  // y = ívhossz a bal / jobb oldal közepétől (fent pozitív, lent negatív); a sarokban Rs sugarú íven mérve;
+  // z = a sarokban ennyivel van kijjebb a test valódi (kisebb sugarú) széle a vezető ívnél (px): a szalag külső széle ide tapad
+  vec3 frameCoord(vec2 px, float Rs) {
+    vec2 p = px - uFrame.xy, h = uFrame.zw;
+    if (uHug <= 0.0) return vec3(h.x - abs(p.x), p.y, 0.0);         // a régi hullám: a szélétől mért távolság, a magasság mentén
+    float R = uFrameR, ay = abs(p.y);
+    vec2 q = vec2(abs(p.x), ay) - (h - R);
+    float e, s, gap = 0.0;
+    if (q.x > 0.0 && q.y > 0.0) {                                      // sarok: negyedkör
+      float th = atan(q.y, q.x), cs = cos(th), sn = sin(th);
+      e = R - length(q);
+      s = (h.y - R) + Rs * th;
+      // a vezető ív középpontjából kifelé: hol a test széle? (az egyenes falon, vagy a sarokívén)
+      float D = R - uFrameRf, t = R / max(max(cs, sn), 1e-4);
+      if (t * cs > D && t * sn > D) t = D * (cs + sn) + sqrt(max(uFrameRf * uFrameRf - D * D * (1.0 - 2.0 * cs * sn), 0.0));
+      gap = max(t - R, 0.0);
+    } else if (q.x >= q.y) {                                           // oldalfal
+      e = R - q.x;
+      s = ay;
+    } else {                                                           // felső / alsó él (a sarok után)
+      e = R - q.y;
+      s = (h.y - R) + Rs * 1.5707963 - q.x;
+    }
+    return vec3(e, p.y < 0.0 ? -s : s, gap);
+  }
   vec3 liquid(vec2 px, float side) {
     float H = uRes.y, Hs = min(H, uRes.x * 1.6);                       // álló képernyőn a szélességhez mér (nem ér a közepéig)
-    float y = px.y / H + uRise;
-    float xe = (side < 0.0 ? px.x : uRes.x - px.x) / Hs;
-    float env = pow(sin(3.14159265 * clamp(y, 0.0, 1.0)), 1.1);       // a végei a sarkokba futnak
-    float yy = y * H / Hs + uFlowY;                                    // a hossz mentén (a minta a basszusra lefelé csúszik)
+    // uHug = 0-nál a keret a képernyő, így ez pontosan a régi: xe a szélétől mért távolság, y a magasság mentén
+    float Rs = uFrameR * 0.68;                                         // a szalag közepe kb. itt fordul a sarokban
+    vec3 fc = frameCoord(px, Rs);
+    float xe = fc.x / Hs, reach = mix(0.40, uHugReach, uHug);
+    if (xe - shiftH() > reach) return vec3(0.0);                       // messze a kerettől nincs mit számolni
+    float L = (uFrame.w - uFrameR) + Rs * 1.5707963 + uWrap;           // a szalag fél hossza (px)
+    float y = (fc.y + L) / (2.0 * L) + uRise;
+    float env = pow(sin(3.14159265 * clamp(y, 0.0, 1.0)), mix(1.1, 0.8, uHug));   // a végei a sarkokba (körbeölelve a felső / alsó élbe) futnak
+    float yy = (fc.y + 0.5 * H) / Hs + uRise * H / Hs + uFlowY;        // a hossz mentén (a minta a basszusra lefelé csúszik)
     float sp = specAt(0.03 + sqrt((y - 0.5) * (y - 0.5) + 0.004) * 1.7) * uAmp * uReact;
     float beat = uBeat * uReact;
     float yt = 1.0 - px.y / H;
     float colMix = 1.0 - smoothstep(uColFront - 0.18, uColFront, yt);
     vec3 p0 = mix(uPalA[0], uPalB[0], colMix), p1 = mix(uPalA[1], uPalB[1], colMix), p2 = mix(uPalA[2], uPalB[2], colMix);
-    vec4 back = strand(xe, yy, env, Hs, 1.0, sp, beat, p1, p2);
-    vec4 front = strand(xe, yy, env, Hs, 0.0, sp, beat, p0, p1);
+    vec4 back = strand(xe, yy, env, Hs, 1.0, sp, beat, p1, p2, fc.z);
+    vec4 front = strand(xe, yy, env, Hs, 0.0, sp, beat, p0, p1, fc.z);
     vec3 sum = back.rgb * (1.0 - front.a * 0.8) + front.rgb;          // az elülső szalag teste eltakarja a hátsót
-    return sum * smoothstep(0.0, 0.25, env) * (1.0 - smoothstep(0.34, 0.40, xe - shiftH()));
+    return sum * smoothstep(0.0, mix(0.25, 0.5, uHug), env) * (1.0 - smoothstep(reach - 0.06, reach, xe - shiftH()));   // körbeölelve a végek lágyabban fogynak el
   }
   void main() {
     vec2 px = gl_FragCoord.xy;

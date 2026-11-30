@@ -11,6 +11,7 @@
 import { PW, PH, S, reduced } from './config.js';
 import { onLayer, LAYER_BG, LAYER_GLASS, U, camera, renderer } from './scene.js';
 import { cursorHead } from './cursor.js';
+import { setWaveFrame } from './waves.js';
 import { tr } from './lang.js';
 import { glassVS, glassFS, glassBackFS } from './shaders/glass.js';
 import { pillImageVS, pillImageFS } from './shaders/pillimage.js';
@@ -1140,6 +1141,11 @@ export function updateDrum(dt, s, closing) {
     const hw = (PW / 2 + body.dx) * sxy * px, hh = (PH / 2 + body.dy) * sxy * px;
     clipU.uClip.value.set((DL.vw / 2 + body.holder.position.x * px) * dpr, (DL.vh / 2 + body.holder.position.y * px) * dpr, hw * dpr, hh * dpr);
     clipU.uClipR.value = Math.min(hw, hh, (PH / 2) * sxy * px) * dpr;
+    // körbeölelés (teszt, js/waves.js): a hullámszalagok a test végső keretét követik; ahogy a test kinő, úgy hajlanak át,
+    // a kivezetésnél (a test felfelé kigördül) visszaállnak a képernyő szélére
+    const hwF = (PW / 2 + body.dxF) * body.sc1 * px, hhF = (PH / 2 + body.dyF) * body.sc1 * px;
+    setWaveFrame({ cx: DL.vw / 2 * dpr, cy: (DL.vh / 2 + ex * mp) * dpr, hw: hwF * dpr, hh: hhF * dpr, r: Math.min(hwF, hhF, (PH / 2) * body.sc1 * px) * dpr },
+      ease(grow) * (1 - THREE.MathUtils.smoothstep(ex, 0, DL.vh * 0.45)));
   }
   // a pill színe a testben: kitölti a testet, és ahogy a test kinő, halványra vált; csukáskor visszahúzódik
   if (body.tint) {
@@ -1341,4 +1347,5 @@ export function disposeDrum() {
   });
   if (body) { body.geo.dispose(); body.mat.dispose(); body.bmat.dispose(); if (body.tint) { body.tint.mesh.geometry.dispose(); body.tint.mat.dispose(); } }
   items = []; body = null; DL = null; group = null;
+  setWaveFrame(null);
 }
