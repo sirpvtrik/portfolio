@@ -71,7 +71,9 @@ export function drumLayout(o) {
   // cím (Figma: Nohemi Medium 40 / −2%, alatta 15 px-re Regular 20, 70%-os fehér) és leírás (Regular 16 / 24, középre)
   const t = { size: mob ? 30 : Math.max(26, 40 * f), csize: mob ? 16 : Math.max(14, 20 * f), gap: mob ? 12 : Math.max(10, 15 * f) };
   const tW = mob ? vw - 40 : Math.min(vw - 80, 760 * f), tH = t.size * 1.3 + t.gap + t.csize * 1.6;
-  const ds = mob ? 15 : Math.max(14, 16 * f), dl = ds * 1.5, dW = mob ? vw - 110 : Math.max(320, 572 * f);   // telefonon beljebb: a szélén az üveg lencséje tör
+  // a szöveg nagyobb (Patrik: „lehet szöveg méreten kéne változtatni”; előtte 16 px a Figma-méretben, telefonon 15): a kis
+  // betű mozgás közben vibrált, és nehezebben olvasható
+  const ds = mob ? 16 : Math.max(17, 20 * f), dl = ds * 1.5, dW = mob ? vw - 110 : Math.max(360, 640 * f);   // telefonon beljebb: a szélén az üveg lencséje tör
   // tagolt szöveg (Patrik: „nem muszáj egy blokkban legyenek”): a \n\n bekezdést választ el, köztük egy üres sor
   const wrapP = (txt, w) => {
     measure.font = `400 ${ds}px ${FONT}`;
@@ -349,9 +351,12 @@ function imageDrawer(it, onLoad) {
 // pixelben) minden tartalom-anyag végén levágja a képpontot, 1 px-es lágy széllel.
 const clipU = { uClip: { value: new THREE.Vector4(0, 0, 1e5, 1e5) }, uClipR: { value: 0 } };
 // bias: a kép elmosása (frost) a textúra kisebb mip-szintjeiről; a képek saját programot kapnak (a cache-kulcs más)
-function clipped(mat, bias) {
+function clipped(mat, bias, lod) {
   mat.onBeforeCompile = sh => {
     sh.uniforms.uClip = clipU.uClip; sh.uniforms.uClipR = clipU.uClipR;
+    if (lod != null && !bias)                       // mip-eltolás (a mozgó szavak vásznán, lásd wordTex)
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>',
+        THREE.ShaderChunk.map_fragment.replace('texture2D( map, vUv )', `texture2D( map, vUv, ${lod.toFixed(2)} )`));
     if (bias) {
       // frost: valódi, sima elmosás (16 minta spirálban, Gauss-súlyozva, kicsit kicsinyített mip-szintről); a csak
       // mip-szinttel elmosott kép kockás, „pixeles” lett (Patrik: „direkt ennyire pixeles a háttér?”). Videón is működik.
@@ -399,7 +404,7 @@ function clipped(mat, bias) {
       float csd = length(max(cq, 0.0)) + min(max(cq.x, cq.y), 0.0) - uClipR;
       gl_FragColor.a *= clamp(0.5 - csd, 0.0, 1.0);`);
   };
-  mat.customProgramCacheKey = () => bias ? 'drumClipB' : 'drumClip';
+  mat.customProgramCacheKey = () => bias ? 'drumClipB' : lod != null ? 'drumClipL' + lod : 'drumClip';
   return mat;
 }
 
@@ -425,6 +430,11 @@ function texFromCanvas(cv) {
 // kicsinyített, elmosott változatot is belekeverte: a betűk homályosak lettek (Patrik: „kicsit mintha homályos lenne”).
 // A vászon ezért eleve nagyobb felbontású, és sima lineáris szűréssel kicsinyül.
 function textTex(tex) { tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter; return tex; }
+// a mozgó szavak vászna (2× felbontás): mipmappel, de a shaderben −0,6-os mip-eltolással (LOD_BIAS). Mipmap nélkül a
+// kicsinyített, mozgó, forduló betűk szemcsésen vibráltak (Patrik: „nem elég smooth”); sima trilineáris szűréssel viszont
+// homályosak lettek. Az eltolás a sima és az éles között: álló helyzetben is éles marad.
+const LOD_BIAS = -0.6;
+function wordTex(tex) { tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; return tex; }
 function makeItem(it, k) {
   const q = Math.min(2, window.devicePixelRatio || 1) * (it.kind === 'title' || it.kind === 'label' ? 1.5 : 1);   // a széles leírás kisebb felbontással (kockánként újrarajzolódik)
   // vízszintesen is felosztva (a görgetés-hajlításhoz): a képek és a cím 16 sávban, a kisebbek 4-ben
@@ -436,7 +446,7 @@ function makeItem(it, k) {
   o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() }, tr: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
     ts: { value: new Array(8).fill(0) }, asp: { value: it.w / Math.max(1, it.h) }, fl: { value: it.video ? 1 : 0 } };
   const add = (mat, z, order, geom) => {
-    if (!it.flat) clipped(mat, it.kind === 'img' ? o.bias : null);   // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
+    if (!it.flat) clipped(mat, it.kind === 'img' ? o.bias : null, mat.userData.lod);   // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
     const m = onLayer(new THREE.Mesh(geom || o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
     o.holder.add(m); o.mats.push(mat);
   };
@@ -480,7 +490,7 @@ function makeItem(it, k) {
     o.geo = new THREE.BufferGeometry();
     const gGeo = new THREE.BufferGeometry(), bGeo = new THREE.BufferGeometry();
     const cv = document.createElement('canvas'), gv = document.createElement('canvas'), bv = document.createElement('canvas');
-    const tex = textTex(texFromCanvas(cv)), gtex = textTex(texFromCanvas(gv)), btex = textTex(texFromCanvas(bv));
+    const tex = wordTex(texFromCanvas(cv)), gtex = wordTex(texFromCanvas(gv)), btex = wordTex(texFromCanvas(bv));
     const g = cv.getContext('2d'), gg = gv.getContext('2d'), bg = bv.getContext('2d');
     let words = [], nl = 1, mg = 0, ly = 0;
     o.layoutWords = () => {
@@ -532,15 +542,21 @@ function makeItem(it, k) {
         gg.fillText(wd.t, x, y); gg.fillText(wd.t, x, y);                // kétszer: erősebb fényudvar
         bg.fillText(wd.t, x - OFF, y);
       });
-      const n = words.length, pos = new Float32Array(n * 12), uv = new Float32Array(n * 8), col = new Float32Array(n * 16), gcol = new Float32Array(n * 16), bcol = new Float32Array(n * 16), idx = [];
-      words.forEach((wd, j) => {
+      // minden szó a hossza mentén sávokra osztva (wd.S sáv, 2·(S+1) csúcs: fent / lent párban): így a befolyásnál a szó
+      // nem merev lapként fordul a kanyarban, hanem szalagként ráhajlik a pályára (Patrik: „nem elég smooth”)
+      let NV = 0;
+      words.forEach(wd => { wd.S = Math.max(1, Math.min(12, Math.ceil((wd.w + 2 * mg) / (it.ds * 1.4)))); wd.vi = NV; NV += 2 * (wd.S + 1); });
+      const pos = new Float32Array(NV * 3), uv = new Float32Array(NV * 2), col = new Float32Array(NV * 4).fill(1), gcol = new Float32Array(NV * 4), bcol = new Float32Array(NV * 4), idx = [];
+      words.forEach(wd => {
         const u0 = wd.ax / AW, u1 = (wd.ax + wd.w + 2 * mg) / AW, v0 = 1 - wd.ay / AH, v1 = 1 - (wd.ay + rowH) / AH;
         wd.y0 = (it.h / 2 - wd.top) * k; wd.y1 = (it.h / 2 - wd.bot) * k;
-        pos.set([0, wd.y0, 0, 0, wd.y0, 0, 0, wd.y1, 0, 0, wd.y1, 0], j * 12);
-        uv.set([u0, v0, u1, v0, u0, v1, u1, v1], j * 8);
-        col.fill(1, j * 16, j * 16 + 16);
-        for (let v = 0; v < 4; v++) { gcol.fill(1, j * 16 + v * 4, j * 16 + v * 4 + 3); bcol.fill(1, j * 16 + v * 4, j * 16 + v * 4 + 3); }   // fehér, átlátszó (a fényt / az elmosást az alfa adagolja)
-        const b = j * 4; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+        for (let q = 0; q <= wd.S; q++) {
+          const vt = wd.vi + 2 * q, vb = vt + 1, uq = u0 + (u1 - u0) * q / wd.S;
+          pos[vt * 3 + 1] = wd.y0; pos[vb * 3 + 1] = wd.y1;
+          uv[vt * 2] = uq; uv[vt * 2 + 1] = v0; uv[vb * 2] = uq; uv[vb * 2 + 1] = v1;
+          for (const v of [vt, vb]) { gcol.fill(1, v * 4, v * 4 + 3); bcol.fill(1, v * 4, v * 4 + 3); }   // fehér, átlátszó (a fényt / az elmosást az alfa adagolja)
+          if (q < wd.S) idx.push(vt, vb, vt + 2, vt + 2, vb, vb + 2);
+        }
       });
       const pa = new THREE.BufferAttribute(pos, 3), ua = new THREE.BufferAttribute(uv, 2);
       o.geo.setAttribute('position', pa); o.geo.setAttribute('uv', ua);
@@ -551,6 +567,22 @@ function makeItem(it, k) {
       bGeo.setAttribute('color', new THREE.BufferAttribute(bcol, 4)); bGeo.setIndex(idx);
       o.base = pos.slice(); o.lastU = NaN;
       tex.needsUpdate = true; gtex.needsUpdate = true; btex.needsUpdate = true;
+    };
+    // egy szó téglalapként (a sávok csúcsai a két él között egyenletesen): felső él x0t → x1t, alsó x0b → x1b (k-egységben)
+    const rectWord = (wd, x0t, x1t, x0b, x1b, yt, yb) => {
+      const pa = o.geo.attributes.position.array;
+      for (let q = 0; q <= wd.S; q++) {
+        const t = q / wd.S, vt = wd.vi + 2 * q, vb = vt + 1;
+        pa[vt * 3] = x0t + (x1t - x0t) * t; o.base[vt * 3 + 1] = yt;
+        pa[vb * 3] = x0b + (x1b - x0b) * t; o.base[vb * 3 + 1] = yb;
+      }
+    };
+    // a szó átlátszósága a három rétegen (szöveg, fény, elmosás; null: változatlan)
+    const alphaWord = (wd, a, g, b) => {
+      const ca = o.geo.attributes.color.array, ga = gGeo.attributes.color.array, ba = bGeo.attributes.color.array;
+      for (let v = wd.vi, e = wd.vi + 2 * (wd.S + 1); v < e; v++) {
+        ca[v * 4 + 3] = a; if (g != null) ga[v * 4 + 3] = g; if (b != null) ba[v * 4 + 3] = b;
+      }
     };
     // A képek közti szövegek megjelenése (it.fx; Patrik: „mesterkéld meg … sokkal jobb és változatosabb”).
     // gv: 0 → 1 ahogy a bekezdés alulról a közép fölé ér, 1 → 2 ahogy felül kimegy. A szavak a végső helyükön vannak.
@@ -590,12 +622,9 @@ function makeItem(it, k) {
         }
         const xc = wd.xa + wd.w / 2, half = (wd.w / 2 + mg) * sc;
         const x0 = (xc - half - it.w / 2) * k, x1 = (xc + half - it.w / 2) * k, sh = shear * k;
-        pa.array[j * 12] = x0 + sh; pa.array[j * 12 + 3] = x1 + sh;        // felső sarkok (dőlés)
-        pa.array[j * 12 + 6] = x0 - sh; pa.array[j * 12 + 9] = x1 - sh;    // alsó sarkok
         const ym = (wd.y0 + wd.y1) / 2 + dy * k, hh = (wd.y0 - wd.y1) / 2 * sc;
-        o.base[j * 12 + 1] = o.base[j * 12 + 4] = ym + hh;
-        o.base[j * 12 + 7] = o.base[j * 12 + 10] = ym - hh;
-        for (let v = 0; v < 4; v++) { ca.array[j * 16 + v * 4 + 3] = a; ga.array[j * 16 + v * 4 + 3] = glow; ba.array[j * 16 + v * 4 + 3] = blur; }
+        rectWord(wd, x0 + sh, x1 + sh, x0 - sh, x1 - sh, ym + hh, ym - hh);   // felül / alul eltolva: dőlés
+        alphaWord(wd, a, glow, blur);
       });
       pa.needsUpdate = true; ca.needsUpdate = true; ga.needsUpdate = true; ba.needsUpdate = true; o.lastU = NaN;
     };
@@ -617,15 +646,13 @@ function makeItem(it, k) {
         const sx = wd.sx, sy = 1 / Math.sqrt(sx);
         const half = (wd.w / 2 + mg) * sx, lead = liq ? Math.sign(wd.vx) * (sx - 1) * wd.w * 0.12 : 0;   // a vége lemarad, mint egy csepp
         const x0 = (xc - half - lead - it.w / 2) * k, x1 = (xc + half - lead - it.w / 2) * k;
-        pa.array[j * 12] = pa.array[j * 12 + 6] = x0; pa.array[j * 12 + 3] = pa.array[j * 12 + 9] = x1;
         const wave = liq ? (1 - pl) * it.ds * 0.22 * Math.sin(tt * 1.6 + wd.ph + wd.xa * 0.012) : 0;
         const ym = (wd.y0 + wd.y1) / 2, hh = (wd.y0 - wd.y1) / 2 * sy;
-        o.base[j * 12 + 1] = o.base[j * 12 + 4] = ym + hh + wave * k;
-        o.base[j * 12 + 7] = o.base[j * 12 + 10] = ym - hh + wave * k;
+        rectWord(wd, x0, x1, x0, x1, ym + hh + wave * k, ym - hh + wave * k);
         // fény: széthúzva sötétebb, a helyére érve felgyullad (fényudvar), majd megnyugszik
         const a = 0.42 + 0.58 * pl;
         const flash = (1 - (o.dw || 0)) * Math.exp(-Math.pow((pl - 0.86) / 0.16, 2)) * (pl > 0.02 ? 1 : 0);
-        for (let v = 0; v < 4; v++) { ca.array[j * 16 + v * 4 + 3] = a; ga.array[j * 16 + v * 4 + 3] = flash * 0.55; }
+        alphaWord(wd, a, flash * 0.55, null);
       });
       pa.needsUpdate = true; ca.needsUpdate = true; ga.needsUpdate = true; o.lastU = NaN;
     };
@@ -671,48 +698,59 @@ function makeItem(it, k) {
         Xs[q.m] = Math.min(Xs[q.m] ?? Infinity, q.s);
       });
       const ec = 0.14;
-      const P = [0, 0];
+      // középre zártnál a sor közepén álló szó átnyúlhat a középvonalon: a vízszintes szakasz annál a szónál kezdődik (amin <
+      // 0), különben a vége a helyén is a kanyarba hajlana; a két fél patakjai ennyivel távolabb futnak (pad)
+      const pad = [];
+      if (split) G.forEach(q => { const pp = (LP[q.line] || { p: 0 }).p; pad[pp] = Math.max(pad[pp] || 0, -Math.min(0, q.s)); });
+      const P = [0, 0, 0];
       G.forEach(q => {
         const m = q.m, lp = LP[q.line] || { p: 0, k: 0 }, pp = lp.p, n = PN[pp] || 1, r = n > 1 ? lp.k / (n - 1) : 0;
         // a bekezdés saját haladása (befelé: 1 → 0; kifelé: 0 → 1), a felső bekezdés előbb
         const t0 = pp * 0.85 * PL, gp = out ? clamp((g - t0) / PL, 0, 1) : 1 - clamp((1 - g - t0) / PL, 0, 1);
         // e: a sor hátralévő útja (1 → 0); hatványos lágyítás: befelé lendülettel érkezik, és hosszan, finoman lassulva áll
         // be a helyére, kifelé lágyan indul (a smoothstep a közepén meglódult; Patrik: „nem elég smooth”)
-        const gl = clamp(out ? (gp - d * r) / (1 - d) : (gp - d * (1 - r)) / (1 - d), 0, 1), e = Math.pow(gl, 2.4);
+        const gl = clamp(out ? (gp - d * r) / (1 - d) : (gp - d * (1 - r)) / (1 - d), 0, 1), e = Math.pow(gl, 1.7);
         const Rb = out ? R0 + (Yt[pp] - q.Y) : R0 + (q.Y - Yb[pp]);
-        const Hs = R0 + (Yt[pp] - Yb[pp]) + gap;                        // középre zártnál: a szétnyílt sor fél-rése (a legnagyobb kanyar + köz)
+        const Hs = R0 + (Yt[pp] - Yb[pp]) + gap + (pad[pp] || 0);       // középre zártnál: a szétnyílt sor fél-rése (a legnagyobb kanyar + köz)
+        const amin = split ? Math.min(0, q.s) : 0;
         // S0: ahonnan a sor a végső helyén indul (x'); H: ahol most a vízszintes szakasz kezdődik (a kanyarok közös középpontja
         // fölött, így koncentrikusak, és a függőleges patakok egymás mellett, a középtől legalább `gap`-re futnak); D: mennyivel
         // van még hátrébb a pályán
         const S0 = split ? 0 : Xs[m], R = Rb;
         const H = split ? Hs * ease(clamp(e / ec, 0, 1)) : S0;
-        const D = (split ? clamp((e - ec) / (1 - ec), 0, 1) : e) * (q.e - S0 + R * HP + V0);
-        q.ws.forEach(j => {
-          const wd = words[j], sc = m * (wd.xa + wd.w / 2 - W / 2) - S0, a = sc - D;
-          let th;
-          if (a >= 0) { P[0] = H + a; P[1] = q.Y; th = 0; }
+        const D = (split ? clamp((e - ec) / (1 - ec), 0, 1) : e) * (q.e - S0 - amin + R * HP + V0);
+        // a pálya (tükrözött koordinátában): pont és haladási irány az út `a` helyén (a ≥ 0: a vízszintes sor)
+        const Hh = H + amin;
+        const at = a0 => {
+          const a = a0 - amin;
+          if (a >= 0) { P[0] = Hh + a; P[1] = q.Y; P[2] = 0; }
           else if (R > 0.5 && a >= -R * HP) {
             const ph = out ? -HP + a / R : HP - a / R;                   // ki: felfelé kanyarodik, be: lentről jön
-            P[0] = H + R * Math.cos(ph); P[1] = q.Y + (out ? R : -R) + R * Math.sin(ph);
-            th = out ? ph + HP : ph - HP;
+            P[0] = Hh + R * Math.cos(ph); P[1] = q.Y + (out ? R : -R) + R * Math.sin(ph);
+            P[2] = out ? ph + HP : ph - HP;
           } else {
             const v = -R * HP - a;                                       // a kanyar után ennyit a függőleges szakaszon
-            P[0] = H - R; P[1] = out ? q.Y + R + v : q.Y - R - v;
-            th = out ? -HP : HP;
+            P[0] = Hh - R; P[1] = out ? q.Y + R + v : q.Y - R - v;
+            P[2] = out ? -HP : HP;
           }
-          const X = m * P[0], Y = P[1], t = m * th, cs = Math.cos(t), sn = Math.sin(t);
-          const hw = wd.w / 2 + mg, hh = (wd.y0 - wd.y1) / 2 / k;
-          [[-hw, hh], [hw, hh], [-hw, -hh], [hw, -hh]].forEach(([cx, cy], v) => {
-            pa.array[j * 12 + v * 3] = (X + cx * cs - cy * sn) * k;
-            o.base[j * 12 + v * 3 + 1] = (Y + cx * sn + cy * cs) * k;
-          });
+        };
+        q.ws.forEach(j => {
+          const wd = words[j], sc = m * (wd.xa + wd.w / 2 - W / 2) - S0, a = sc - D;
+          const hw = wd.w / 2 + mg, hh = (wd.y0 - wd.y1) / 2 / k, pa_ = pa.array;
+          // a szó minden sávja a saját útpontjára kerül, a pálya irányába fordítva: szalagként hajlik a kanyarban
+          for (let qq = 0; qq <= wd.S; qq++) {
+            at(a + m * (-hw + 2 * hw * qq / wd.S));
+            const X = m * P[0], Y = P[1], t = m * P[2], ux = -Math.sin(t), uy = Math.cos(t), vt = wd.vi + 2 * qq, vb = vt + 1;
+            pa_[vt * 3] = (X + ux * hh) * k; o.base[vt * 3 + 1] = (Y + uy * hh) * k;
+            pa_[vb * 3] = (X - ux * hh) * k; o.base[vb * 3 + 1] = (Y - uy * hh) * k;
+          }
           // a patak csak a kanyar alatt ~3 sornyin látszik (lentebb átlátszó): így nem húzódik hosszú szövegoszlop a lenti
           // kép fölé, a szavak a kanyar előtt bukkannak fel
-          const vis = THREE.MathUtils.smoothstep(a, -R * HP - it.dl * 3, -R * HP);
+          const vis = THREE.MathUtils.smoothstep(a - amin, -R * HP - it.dl * 3, -R * HP);
           // fény: a patakban sötétebb, a helyére érve felgyullad (csak befelé), majd megnyugszik
           const pl = 1 - e, al = (0.42 + 0.58 * pl) * vis;
           const flash = out ? 0 : Math.exp(-Math.pow((pl - 0.86) / 0.16, 2)) * (pl > 0.02 ? 1 : 0);
-          for (let v = 0; v < 4; v++) { ca.array[j * 16 + v * 4 + 3] = al; ga.array[j * 16 + v * 4 + 3] = flash * 0.55 * vis; }
+          alphaWord(wd, al, flash * 0.55 * vis, null);
         });
       });
       pa.needsUpdate = true; ca.needsUpdate = true; ga.needsUpdate = true; o.lastU = NaN;
@@ -724,9 +762,10 @@ function makeItem(it, k) {
       if (it.fx) o.setFx(o.gv || 0); else o.setFlow(o.fv === undefined ? -1 : o.fv);   // (a régi széthúzás, setP, nem használt)
     };
     o.redraw();
-    add(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, vertexColors: true }), 0, 1);
-    add(new THREE.MeshBasicMaterial({ map: gtex, transparent: true, depthWrite: false, vertexColors: true, blending: THREE.AdditiveBlending }), 0.01, 2, gGeo);
-    add(new THREE.MeshBasicMaterial({ map: btex, transparent: true, depthWrite: false, vertexColors: true }), 0.005, 1, bGeo);
+    const lod = m => { m.userData.lod = LOD_BIAS; return m; };
+    add(lod(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, vertexColors: true })), 0, 1);
+    add(lod(new THREE.MeshBasicMaterial({ map: gtex, transparent: true, depthWrite: false, vertexColors: true, blending: THREE.AdditiveBlending })), 0.01, 2, gGeo);
+    add(lod(new THREE.MeshBasicMaterial({ map: btex, transparent: true, depthWrite: false, vertexColors: true })), 0.005, 1, bGeo);
     o.texs.push(tex, gtex, btex); o.extraGeo = gGeo; o.extraGeo2 = bGeo;
   } else {
     const cv = document.createElement('canvas'); cv.width = Math.round(it.w * q); cv.height = Math.round(it.h * q);
@@ -960,7 +999,7 @@ export function updateDrum(dt, s, closing) {
       if (o.fv === undefined) o.fv = -1;
       if (!o.fDur) {                                 // tempó: bekezdésenként (telefonon soronként) kicsit hosszabb
         const np = it.lines.filter(l => !l).length + 1, nlin = it.lines.filter(Boolean).length;
-        o.fDur = it.w < 560 ? 1.2 + 0.18 * nlin : 1.9 + 0.6 * (np - 1) + 0.04 * nlin;
+        o.fDur = it.w < 560 ? 0.9 + 0.14 * nlin : 1.3 + 0.45 * (np - 1) + 0.03 * nlin;   // (1,9 s-mal Patriknak „belassult”)
       }
       const dur = (T > o.fv ? o.fv >= 0 : o.fv > 0) ? o.fDur * 0.75 : o.fDur;   // kifelé kicsit gyorsabb
       o.fv = reduced ? T : o.fv + clamp(T - o.fv, -dt / dur, dt / dur);
