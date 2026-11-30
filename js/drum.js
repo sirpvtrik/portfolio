@@ -312,7 +312,7 @@ function clipped(mat, bias) {
           for (int i = 0; i < 8; i++) {
             vec2 pt = vec2(uTr[i].x, uFl > 0.5 ? 1.0 - uTr[i].y : uTr[i].y);
             vec2 dv = (vUv - pt) * vec2(uAsp, 1.0);
-            float g = exp(-dot(dv, dv) / 0.0065) * uTs[i];
+            float g = exp(-dot(dv, dv) / 0.0085) * uTs[i];
             disp += vec2(uTr[i].z, uFl > 0.5 ? -uTr[i].w : uTr[i].w) * g;
           }
           float edge = smoothstep(0.0, 0.05, vUv.x) * smoothstep(1.0, 0.95, vUv.x) * smoothstep(0.0, 0.06, vUv.y) * smoothstep(1.0, 0.94, vUv.y);
@@ -849,15 +849,16 @@ export function updateDrum(dt, s, closing) {
         const over = hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - u) < it.h / 2 && Math.abs(u) < DL.A + it.h / 2;
         const still = 1 - clamp(Math.abs(bendV) / (vh * 0.25), 0, 1);
         const B = o.bias, tr = B.tr.value, ts = B.ts.value;
-        for (let i = 1; i < 8; i++) ts[i] *= Math.exp(-dt * 3.2);              // a nyom elhalványul
+        for (let i = 1; i < 8; i++) ts[i] *= Math.exp(-dt * 2.8);              // a nyom elhalványul
         if (over && still > 0.05) {
           const tx = clamp((hx - it.x - sp) / it.w + 0.5, 0, 1), ty = clamp((hy - u) / it.h + 0.5, 0, 1);
           if (!o.dr || !o.dr.on) o.dr = { on: true, x: tx, y: ty, vx: 0, vy: 0, t: 0 };
           const D = o.dr, ivx = (tx - D.x) / Math.max(dt, 1e-3), ivy = (ty - D.y) / Math.max(dt, 1e-3), f = 1 - Math.exp(-dt * 14);
           D.vx += (ivx - D.vx) * f; D.vy += (ivy - D.vy) * f; D.x = tx; D.y = ty;
-          // az elhúzás (uv): a sebesség × 0,018 s, legfeljebb ~0,9% a kép magasságában
-          let dx = D.vx * 0.018, dy = D.vy * 0.018;
-          const L = Math.hypot(dx * B.asp.value, dy), MX = 0.009;
+          // az elhúzás (uv): a sebesség × 0,026 s, legfeljebb ~1,4% a kép magasságában (Patrik: „lehet kicsit intenzívebb”;
+          // előtte 0,018 s, 0,9%)
+          let dx = D.vx * 0.026, dy = D.vy * 0.026;
+          const L = Math.hypot(dx * B.asp.value, dy), MX = 0.014;
           if (L > MX) { dx *= MX / L; dy *= MX / L; }
           tr[0].set(tx, ty, dx * still, dy * still); ts[0] = 1;
           D.t += dt;
