@@ -66,7 +66,8 @@ function wrap(g, text, maxW) {
 
 /* ---------- Elrendezés (px; y: lefelé, a tartalom tetejétől; yc: az elem közepe, s = yc-nél áll a képernyő közepén) ---------- */
 export function drumLayout(o) {
-  const { vw, vh, k, name, cat, intro, cover, gallery } = o, full = o.full || [], after = o.after || [];
+  const { vw, vh, k, name, cat, intro, cover, gallery, meta, label } = o, full = o.full || [], after = o.after || [];
+  const chapters = o.chapters || [], chaptersAfter = o.chaptersAfter || [];
   const mob = vw <= 720, f = mob ? 1 : Math.min(vw / 1440, vh / 1024);           // a Figma-keret (1440 × 1024) arányában
   // cím (Figma: Nohemi Medium 40 / −2%, alatta 15 px-re Regular 20, 70%-os fehér) és leírás (Regular 16 / 24, középre)
   const t = { size: mob ? 30 : Math.max(26, 40 * f), csize: mob ? 16 : Math.max(14, 20 * f), gap: mob ? 12 : Math.max(10, 15 * f) };
@@ -102,13 +103,16 @@ export function drumLayout(o) {
   // a pálya: középen sík (±A), a széleken r sugarú ívben felénk hajlik (a kilépő képek kiszélesednek, szétnyílnak)
   const A = vh * 0.26, Rc = vh * 0.36;
   const items = [];
-  items.push({ kind: 'title', w: tW, h: tH, x: 0, name, cat, t, yc: 0 });
   // a leírás kezdetben a képernyő alján (széthúzva), felfelé jövet áll össze
   const sW = mob ? vw - 84 : Math.max(dW + 24, vw - 160);                      // a szélén ne érjen bele az üveg lencséjébe
   // (a hosszabb ismertető feljebb kerül, hogy nyitáskor ne lógjon a képernyő aljára, de a cím alatt maradjon)
   const dY = Math.max(tH / 2 + vh * 0.12 + dH / 2, Math.min(vh * 0.36, vh * 0.4 - dH / 2));
-  items.push({ kind: 'desc', w: sW, dW, h: dH, x: 0, lines, ds, dl, spread: true, intro: true, yc: dY });
-  let y = dY + dH / 2 + G;                                                         // a következő elem teteje
+  let y = 0;                                                                       // a következő elem teteje
+  if (mob) {                                                                       // telefonon: középre zárt cím, alatta az ismertető
+    items.push({ kind: 'title', w: tW, h: tH, x: 0, name, cat, t, yc: 0 });
+    items.push({ kind: 'desc', w: sW, dW, h: dH, x: 0, lines, ds, dl, spread: true, intro: true, yc: dY });
+    y = dY + dH / 2 + G;
+  }
   const add = (it, h) => { it.yc = y + h / 2; items.push(it); y += h; };
   // a képek közti szövegek is széthúzva jönnek, mint a bevezető (Patrik: „ne álljanak egyben”); { text, fx } a config-ban
   // más megjelenést kérhet (setFx): 'light' olvasófény, 'focus' élesre álló szavak, 'rise' alulról felúszó sorok
@@ -128,12 +132,125 @@ export function drumLayout(o) {
     if (h > capH) { h = capH; w = h * a; }
     return { kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true };
   };
-  const txtOf = (g, w, align) => {
-    measure.font = `400 ${ds}px ${FONT}`;
-    const ls = wrapP(tr(g.text), w - 8), h = Math.max(1, ls.length) * dl + ds * 0.6;
-    return { kind: 'desc', w, dW: w, h, x: 0, lines: ls, ds, dl, spread: true, align };
+  // sc: betűméret-szorzó (a nyitó adatlap ismertetője nagyobb, „lead” szöveg)
+  const txtOf = (g, w, align, sc = 1) => {
+    const ds2 = ds * sc, dl2 = dl * sc;
+    measure.font = `400 ${ds2}px ${FONT}`;
+    const out = [];
+    (tr(g.text) || '').split(/\n\s*\n/).forEach((q, i) => { if (i) out.push(''); out.push(...wrap(measure, q.trim(), w - 8)); });
+    const h = Math.max(1, out.length) * dl2 + ds2 * 0.6;
+    return { kind: 'desc', w, dW: w, h, x: 0, lines: out, ds: ds2, dl: dl2, spread: true, align };
   };
+  // MAGAZIN-ELRENDEZÉS (gépen; Patrik: „jobban akarnám layoutolni az egész projekt oldalt … sokkal többet ki lehetne hozni
+  // belőle”, a javaslatok közül: nyitó adatlap + magazin-fejezetek; „lepj meg”): 12 hasábos rács a test közepén
+  // (GW széles, GG köz), erre ülnek az adatlap, a fejezetek szövegei és képei
+  const GW = Math.min(vw - 200, 1440 * f), GG = Math.max(16, 24 * f), CWc = (GW - 11 * GG) / 12;
+  const spanW = n => n * CWc + (n - 1) * GG, colL = c => -GW / 2 + c * (CWc + GG), at = (c, n) => colL(c) + spanW(n) / 2;
+  const hs = mob ? 30 : Math.max(36, 60 * f), hl = hs * 1.02, nsz = mob ? 12 : Math.max(12, 13 * f);
+  // fejezetcím: Nohemi Bold, nagybetűs (mint a kivezetés), soronként alulról úszik fel ('rise')
+  const headOf = (txt, w, centered) => {
+    measure.font = `700 ${hs}px ${FONT}`;
+    const ls = wrap(measure, (txt || '').toLocaleUpperCase('hu'), w - 8);
+    return { kind: 'desc', w, dW: w, h: Math.max(1, ls.length) * hl + hs * 0.3, x: 0, lines: ls, ds: hs, dl: hl, fw: 700, spread: true,
+      align: centered ? undefined : 'left', fx: 'rise' };
+  };
+  // fejezetszám: „01 ———— 06”
+  const numOf = (i, n, w, center) => ({ kind: 'num', text: String(i).padStart(2, '0'), total: String(n).padStart(2, '0'), size: nsz,
+    w, h: nsz * 1.8, x: 0, center });
+  // NYITÓ ADATLAP (gépen; az első képernyő közepén, a pálya sík részén): kis felirat (kategória), óriási projektcím,
+  // hajszálvonal, adatsor (detail.meta: { k, v } párok), alatta az ismertető két hasábban (a bal hasáb balról, a jobb
+  // jobbról folyik be: kettényílik)
+  const sheet = () => {
+    const es = Math.max(12, 13 * f), lsz = Math.max(11, 12 * f), vs = Math.max(15, 18 * f);
+    measure.font = `500 100px ${FONT}`;
+    const w100 = measure.measureText(name || '').width || 100;
+    const TS = Math.min(Math.max(72, 150 * f), 0.98 * GW * 100 / w100);
+    const metaL = (meta && meta.length ? meta : [{ k: { hu: 'Típus', en: 'Type' }, v: label || cat }]).map(m => ({ k: tr(m.k), v: tr(m.v) }));
+    const yE = es, yT = es + 20 * f + TS * 0.74, yR = yT + TS * 0.2 + 24 * f, yK = yR + 26 * f + lsz, yV = yK + 10 * f + vs;
+    const sh = { kind: 'sheet', w: GW, h: yV + vs * 0.45, x: 0, name, eyebrow: cat || '', meta: metaL, TS, es, lsz, vs, yE, yT, yR, yK, yV,
+      col: 3 * (CWc + GG) };
+    // az ismertető két hasábban: bekezdésenként, vagy a mondathatárnál, ahol a két fele a legegyformább
+    const paras = (intro || '').split(/\n\s*\n/).map(q => q.trim()).filter(Boolean);
+    let A = paras[0] || '', B = paras.slice(1).join('\n\n');
+    if (!B) {
+      const sents = A.match(/.+?[.!?](?=\s+|$)/g) || [A];
+      if (sents.length >= 2) {
+        let best = 1, bd = Infinity, acc = 0;
+        sents.forEach((q, i) => { acc += q.length; const dd = Math.abs(acc - A.length / 2); if (i < sents.length - 1 && dd < bd) { bd = dd; best = i + 1; } });
+        B = sents.slice(best).join('').trim(); A = sents.slice(0, best).join('').trim();
+      }
+    }
+    const cA = A ? txtOf({ text: A }, spanW(5), 'left', 1.2) : null, cB = B ? txtOf({ text: B }, spanW(5), 'left', 1.2) : null;
+    if (cA) cA.x = at(0, 5);
+    if (cB) cB.x = at(6, 5);
+    const gO = 48 * f, oh = Math.max(cA ? cA.h : 0, cB ? cB.h : 0), tot = sh.h + (oh ? gO + oh : 0), top = -tot / 2;
+    sh.yc = top + sh.h / 2; items.push(sh);
+    [cA, cB].forEach(c0 => { if (c0) { c0.yc = top + sh.h + gO + c0.h / 2; c0.intro = true; items.push(c0); } });
+    y = top + tot + G;
+  };
+  if (!mob) sheet();
   if (cover) { add({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }, cvH); edges(-cvW / 2, cvW / 2); gap(Gi); }
+  // MAGAZIN-FEJEZETEK (detail.chapters / chaptersAfter: { layout, head, text, media }): szám, nagy címsor, rövid szöveg és
+  // a képek a rácson, fejezetenként más elrendezésben:
+  //  'L' szöveg balra (4 hasáb), kép jobbra (7)    'R' kép balra (7), szöveg jobbra (4)
+  //  'W' széles kép, alatta balra a cím, jobbra a szöveg    'S' szöveg balra fent, kép jobbra, alatta balra a második kép
+  //  'T' csak szöveg: balra a cím, jobbra a szöveg
+  // telefonon egymás alatt, középen
+  const CG = Math.max(110, vh * 0.2), nTot = chapters.length + chaptersAfter.length;
+  const chapterD = (c, idx) => {
+    const L = c.layout || 'L', media = c.media || [], top = y, g1 = 14 * f, g2 = 26 * f, nH0 = nsz * 1.8 + g1;
+    const head = (cs, n) => {                                   // szám + cím egy hasáb-tartományban
+      const w = spanW(n), x = at(cs, n), N = numOf(idx, nTot, w), Hd = headOf(tr(c.head), w);
+      N.x = Hd.x = x;
+      return { h: N.h + g1 + Hd.h, place: t0 => { N.yc = t0 + N.h / 2; Hd.yc = t0 + N.h + g1 + Hd.h / 2; items.push(N, Hd); } };
+    };
+    const body = (cs, n) => {
+      if (!c.text) return { h: 0, place: () => {} };
+      const B = txtOf({ text: c.text }, spanW(n), 'left'); B.x = at(cs, n);
+      return { h: B.h, place: t0 => { B.yc = t0 + B.h / 2; items.push(B); } };
+    };
+    const stack = (cs, n) => {                                  // szám + cím + szöveg egymás alatt
+      const hd = head(cs, n), bd = body(cs, n);
+      return { h: hd.h + (bd.h ? g2 + bd.h : 0), place: t0 => { hd.place(t0); bd.place(t0 + hd.h + g2); } };
+    };
+    const img = (g, n, side) => {                               // side: −1 bal szélhez, +1 jobb szélhez, 0 középre
+      const im = imgOf(g, spanW(n));
+      im.x = side < 0 ? -GW / 2 + im.w / 2 : side > 0 ? GW / 2 - im.w / 2 : 0;
+      if (side) im.slide = 1;                                   // alulról úszik fel
+      return im;
+    };
+    let H = 0;
+    if ((L === 'L' || L === 'R') && media[0]) {
+      const tb = stack(L === 'L' ? 0 : 8, 4), im = img(media[0], 7, L === 'L' ? 1 : -1);
+      H = Math.max(im.h, tb.h); im.yc = top + im.h / 2; items.push(im); tb.place(top);
+    } else if (L === 'W' && media[0]) {
+      const im = img(media[0], 12, 0), hd = head(0, 6), bd = body(7, 5), t1 = top + im.h + 48 * f;
+      im.yc = top + im.h / 2; items.push(im); hd.place(t1); bd.place(t1 + nH0);   // a szöveg a címsor tetejéhez igazítva
+      H = im.h + 48 * f + Math.max(hd.h, nH0 + bd.h);
+    } else if (L === 'S' && media[0]) {
+      const tb = stack(0, 5), a = img(media[0], 6, 1);
+      a.yc = top + a.h / 2; items.push(a); tb.place(top);
+      H = Math.max(a.h, tb.h);
+      if (media[1]) {
+        const b = img(media[1], 6, -1), y2 = top + Math.max(tb.h + 56 * f, a.h * 0.62);
+        b.yc = y2 + b.h / 2; items.push(b); H = Math.max(H, y2 + b.h - top);
+      }
+    } else {                                                    // 'T' (vagy kép nélkül): balra a cím, jobbra a szöveg
+      const hd = head(0, 6), bd = body(7, 5);
+      hd.place(top); bd.place(top + nH0);                       // a szöveg a címsor tetejéhez igazítva
+      H = Math.max(hd.h, nH0 + bd.h);
+      media.forEach(g => { const im = img(g, 12, 0); im.yc = top + H + 48 * f + im.h / 2; items.push(im); H += 48 * f + im.h; });
+    }
+    y = top + H; prevText = false;
+  };
+  const chapterM = (c, idx) => {                                // telefonon: egymás alatt, középen
+    const w = vw - 72, N = numOf(idx, nTot, w, true), Hd = headOf(tr(c.head), w, true);
+    add(N, N.h); gap(10); add(Hd, Hd.h);
+    if (c.text) { gap(18); const B = txtOf({ text: c.text }, w); add(B, B.h); }
+    prevText = true;
+    (c.media || []).forEach(g => { gap(prevText ? Gt : Gi); big(g); });
+  };
+  const chapter = (c, idx) => (mob ? chapterM : chapterD)(c, idx);
   // nagy kép (detail.full / detail.after): a borító szélességében; aspect esetén a saját arányában (a borító arányára vágva
   // a széléhez közeli szöveg levágódna, pl. a Kurwa catalog képén); { src, video, loop }: videó (pl. GIF-ből), loop: ismétlődik
   const big = g => {
@@ -199,7 +316,11 @@ export function drumLayout(o) {
     edges(-tot / 2, tot / 2);
     prevText = false;
   };
-  for (let i = 0; i < full.length; i++) {
+  if (chapters.length) {
+    y += (mob ? Gt : CG) - lastGap;                             // a borító után
+    chapters.forEach((c, i) => { chapter(c, i + 1); gap(i < chapters.length - 1 ? (mob ? G : CG) : Math.max(48, vh * 0.07)); });
+  }
+  for (let i = 0; i < (chapters.length ? 0 : full.length); i++) {
     const g = full[i], g2 = full[i + 1];
     if (!mob && g && g.pair && g2 && !g2.text) { pair(g, g2); i++; }
     else if (g && (g.row || g.stagger)) {
@@ -249,7 +370,8 @@ export function drumLayout(o) {
   });
   if (rows) y = rowTop[rows - 1] + rowCh(rows - 1) + (named ? nGap + nH : 0);
   if (rows) prevText = false;                                                       // a galéria után már kép jön
-  after.forEach(g => { gap(prevText ? Gt : Gi); big(g); });                                      // képek a galéria után (detail.after)
+  if (chaptersAfter.length) chaptersAfter.forEach((c, i) => { gap(mob ? G : CG * 0.8); chapter(c, chapters.length + i + 1); });
+  else after.forEach(g => { gap(prevText ? Gt : Gi); big(g); });                                 // képek a galéria után (detail.after)
   const lastBottom = y;
   // KIVEZETÉS (Patrik, Figma: Desktop – 18): a galéria után továbbgörgetve „elhagyjuk a pillt”: az üvegtest felfelé
   // kigördül a képből (sExit-től a görgetéssel együtt megy), alatta a nagy szöveg jön fel szavanként széthúzva, és
@@ -296,6 +418,37 @@ function drawTitle(g, it, q) {
   g.fillStyle = '#f2f2f2'; g.fillText(it.name, W / 2, y + tc);
   g.font = `400 ${cs}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = '0px';
   g.fillStyle = 'rgba(242,242,242,0.7)'; g.fillText((it.cat || '').toUpperCase(), W / 2, y + tc + gap + cc);
+}
+// nyitó adatlap: kis felirat, óriási cím, hajszálvonal, adatsor (3 hasábnyi oszlopokban)
+function drawSheet(g, it, q) {
+  const W = it.w * q, ls = (c, em) => { if ('letterSpacing' in g) g.letterSpacing = (em * c) + 'px'; };
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.font = `400 ${it.es * q}px ${FONT}`; ls(it.es * q, 0.14);
+  g.fillStyle = 'rgba(242,242,242,0.55)'; g.fillText((it.eyebrow || '').toLocaleUpperCase('hu'), 0, it.yE * q);
+  g.font = `500 ${it.TS * q}px ${FONT}`; ls(it.TS * q, -0.03);
+  g.fillStyle = '#f2f2f2'; g.fillText(it.name || '', -0.04 * it.TS * q, it.yT * q);
+  g.fillStyle = 'rgba(242,242,242,0.26)'; g.fillRect(0, Math.round(it.yR * q), W, Math.max(1, Math.round(q * 0.75)));
+  it.meta.forEach((m, i) => {
+    const x = i * it.col * q;
+    g.font = `400 ${it.lsz * q}px ${FONT}`; ls(it.lsz * q, 0.12);
+    g.fillStyle = 'rgba(242,242,242,0.5)'; g.fillText((m.k || '').toLocaleUpperCase('hu'), x, it.yK * q);
+    g.font = `400 ${it.vs * q}px ${FONT}`; ls(0, 0);
+    g.fillStyle = 'rgba(242,242,242,0.92)'; g.fillText(m.v || '', x, it.yV * q);
+  });
+  ls(0, 0);
+}
+// fejezetszám: „01 ————————— 06” (telefonon csak a szám, középen)
+function drawNum(g, it, q) {
+  const W = it.w * q, H = it.h * q;
+  g.textBaseline = 'middle'; g.font = `400 ${it.size * q}px ${FONT}`;
+  if ('letterSpacing' in g) g.letterSpacing = (0.12 * it.size * q) + 'px';
+  g.fillStyle = 'rgba(242,242,242,0.78)';
+  if (it.center) { g.textAlign = 'center'; g.fillText(it.text, W / 2, H / 2); return; }
+  g.textAlign = 'left'; g.fillText(it.text, 0, H / 2);
+  const a = g.measureText(it.text).width + 16 * q;
+  g.textAlign = 'right'; g.fillStyle = 'rgba(242,242,242,0.4)'; g.fillText(it.total, W, H / 2);
+  const b = W - g.measureText(it.total).width - 16 * q;
+  g.fillStyle = 'rgba(242,242,242,0.22)'; g.fillRect(a, Math.round(H / 2), Math.max(0, b - a), Math.max(1, Math.round(q * 0.75)));
 }
 function drawWord(g, it, q) {
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
@@ -436,7 +589,8 @@ function textTex(tex) { tex.generateMipmaps = false; tex.minFilter = THREE.Linea
 const LOD_BIAS = -0.6;
 function wordTex(tex) { tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; return tex; }
 function makeItem(it, k) {
-  const q = Math.min(2, window.devicePixelRatio || 1) * (it.kind === 'title' || it.kind === 'label' ? 1.5 : 1);   // a széles leírás kisebb felbontással (kockánként újrarajzolódik)
+  const q = Math.min(4000 / Math.max(it.w, it.h, 1), Math.min(2, window.devicePixelRatio || 1) *
+    (it.kind === 'title' || it.kind === 'label' || it.kind === 'sheet' || it.kind === 'num' ? 1.5 : 1));   // a széles leírás kisebb felbontással (kockánként újrarajzolódik)
   // vízszintesen is felosztva (a görgetés-hajlításhoz): a képek és a cím 16 sávban, a kisebbek 4-ben
   const xs = it.flat ? 1 : (it.kind === 'img' || it.kind === 'title' ? 16 : 4);
   const geo = new THREE.PlaneGeometry(it.w * k, it.h * k, xs, it.flat ? 1 : Math.max(24, Math.min(96, Math.round(it.h / 10))));
@@ -495,7 +649,7 @@ function makeItem(it, k) {
     let words = [], nl = 1, mg = 0, ly = 0;
     o.layoutWords = () => {
       // 1) mérés és elrendezés (a bekezdésben: széthúzva xs, összeállva xa)
-      g.font = `400 ${it.ds}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = '0px';
+      g.font = `${it.fw || 400} ${it.ds}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = '0px';
       const W = it.w, sp = g.measureText(' ').width, pad = 2;
       words = []; nl = it.lines.length; mg = Math.max(sp * 0.45, it.ds * 0.6); ly = it.ds * 0.3;
       it.lines.forEach((l, i) => {
@@ -528,7 +682,7 @@ function makeItem(it, k) {
       [g, gg, bg].forEach(c => {
         c.clearRect(0, 0, nw, nh);                                        // újrarajzoláskor (betű betöltése) ne duplázódjon
         c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-        c.font = `400 ${it.ds * qd}px ${FONT}`; if ('letterSpacing' in c) c.letterSpacing = '0px';
+        c.font = `${it.fw || 400} ${it.ds * qd}px ${FONT}`; if ('letterSpacing' in c) c.letterSpacing = '0px';
       });
       g.fillStyle = '#f2f2f2';
       gg.fillStyle = '#ffffff'; gg.shadowColor = 'rgba(255,255,255,0.95)'; gg.shadowBlur = it.ds * 0.55 * qd;
@@ -759,7 +913,7 @@ function makeItem(it, k) {
     o.settling = () => !!S.pjLiquid && o.p < 0.999;                     // hullámzás: a széthúzott szöveg kockánként frissül
     o.redraw = () => {                                                  // a betű betöltése után újra
       o.layoutWords();
-      if (it.fx) o.setFx(o.gv || 0); else o.setFlow(o.fv === undefined ? -1 : o.fv);   // (a régi széthúzás, setP, nem használt)
+      if (it.fx) o.setFx(1 + (o.fv ?? -1)); else o.setFlow(o.fv === undefined ? -1 : o.fv);   // (a régi széthúzás, setP, nem használt)
     };
     o.redraw();
     const lod = m => { m.userData.lod = LOD_BIAS; return m; };
@@ -775,7 +929,7 @@ function makeItem(it, k) {
     if (it.kind === 'img') imageDrawer(it, () => { tex.needsUpdate = true; })(g, q);
     else {
       o.p = it.spread ? 0 : 1;
-      const draw = { title: drawTitle, label: drawLabel, word: drawWord }[it.kind] || drawDesc;
+      const draw = { title: drawTitle, label: drawLabel, word: drawWord, sheet: drawSheet, num: drawNum }[it.kind] || drawDesc;
       o.redraw = () => { g.clearRect(0, 0, cv.width, cv.height); draw(g, it, q, o.p); tex.needsUpdate = true; };
       o.redraw();
     }
@@ -979,12 +1133,7 @@ export function updateDrum(dt, s, closing) {
       o.mats.forEach(m => { m.opacity = ca; });
       return;
     }
-    if (it.spread && it.fx) {                        // a képek közti szövegek saját megjelenése (setFx)
-      const gt = u < 0 ? THREE.MathUtils.smoothstep(u, -vh * 0.58, -vh * 0.04) : 1 + THREE.MathUtils.smoothstep(u, vh * 0.16, vh * 0.48);
-      o.gv = o.gv === undefined ? gt : o.gv + (gt - o.gv) * (1 - Math.exp(-6 * dt));
-      if (Math.abs(o.gv - gt) < 0.001) o.gv = gt;
-      if (Math.abs(o.gv - (o.gP === undefined ? -1 : o.gP)) > 0.0005) { o.gP = o.gv; o.setFx(o.gv, dt); }
-    } else if (it.spread && o.setFlow) {             // a szövegek befolynak (oldalra tettek: a külső szél mentén; középre zártak: középről kettényílva)
+    if (it.spread && o.setFlow) {             // a szövegek befolynak (oldalra tettek: a külső szél mentén; középre zártak: középről kettényílva)
       // Időzítve, nem a görgetéshez kötve (Patrik: „eléggé ugrál”): a szavak a pályán a görgetésnél többszörös utat tesznek
       // meg, így a görgető minden kattanására nagyot lódultak, majd megálltak. Most a görgetés csak a célt adja: ahogy a
       // szöveg alul a képbe ér, befolyik (0), felül kifolyik (+1), lent visszaáll (−1), és a saját tempójában, egyenletesen
@@ -999,11 +1148,12 @@ export function updateDrum(dt, s, closing) {
       if (o.fv === undefined) o.fv = -1;
       if (!o.fDur) {                                 // tempó: bekezdésenként (telefonon soronként) kicsit hosszabb
         const np = it.lines.filter(l => !l).length + 1, nlin = it.lines.filter(Boolean).length;
-        o.fDur = it.w < 560 ? 0.9 + 0.14 * nlin : 1.3 + 0.45 * (np - 1) + 0.03 * nlin;   // (1,9 s-mal Patriknak „belassult”)
+        o.fDur = it.fx ? 1.1 : it.w < 560 ? 0.9 + 0.14 * nlin : 1.3 + 0.45 * (np - 1) + 0.03 * nlin;   // (1,9 s-mal Patriknak „belassult”)
       }
       const dur = (T > o.fv ? o.fv >= 0 : o.fv > 0) ? o.fDur * 0.75 : o.fDur;   // kifelé kicsit gyorsabb
       o.fv = reduced ? T : o.fv + clamp(T - o.fv, -dt / dur, dt / dur);
-      if (o.fP === undefined || Math.abs(o.fv - o.fP) > 0.0005) { o.fP = o.fv; o.setFlow(o.fv); }
+      // az fx-es szöveg (pl. a fejezetcím felúszása) ugyanígy, időzítve: gv = 1 + fv (0 lent, 1 a helyén, 2 kiment)
+      if (o.fP === undefined || Math.abs(o.fv - o.fP) > 0.0005) { o.fP = o.fv; if (it.fx) o.setFx(1 + o.fv); else o.setFlow(o.fv); }
     } else if (it.spread) {                          // a leírás szavai felfelé jövet, a közép alatt állnak össze
       // hosszabb úton áll össze (ahogy beér, a középig), és időben simítva követi a görgetést (Patrik: „kicsit gyorsan
       // megy össze … nem ilyen smooth”; korábban a közép alatti ~0,34 képernyőnyin, a görgetéshez kötve)

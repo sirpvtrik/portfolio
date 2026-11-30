@@ -26,17 +26,35 @@ export const PROJECTS = [
       // szöveg egymás mellett), stagger: [jobbra, balra] (lépcsőzetes képpár), { text, align } (oldalra igazított szöveg),
       // sima kép: középen, nagyban; a szövegben a \n\n bekezdést tagol (üres sor köz). A jóváhagyott szövegek rövid
       // bekezdésekre bontva, a képek közé szétosztva; az app-kísérlet harmadik része a galéria után (after).
-      full: [
-        { align: 'left', text: { hu: "A KURWA display betűtípusnak készült, nagy felületekre: plakátokra, címekre, rövid feliratokra és azonosító jellegű szövegekre.\n\nA betűi latin betűk, de úgy terveztem őket, hogy cirillnek hassanak, mégis olvasható maradjon annak is, aki nem tud cirillül olvasni.", en: "KURWA was designed as a display typeface for large surfaces: posters, headlines, short labels and ID-style text.\n\nIts letters are Latin, but I designed them to feel Cyrillic while staying readable for anyone who can't read Cyrillic." } },
-        { row: [ { src: 'assets/projects/kurwa/abc.webp', aspect: 1400 / 788 }, { text: { hu: "A karakterkészlet a nagy- és kisbetűk mellett ékezetes változatokat és számokat is tartalmaz.\n\nA formái keményen szögletesek, ismerősek, mégis idegenek, mintha egy távoli rendszer jelzéseiről olvasnánk le őket.", en: "Alongside upper and lower case, the character set includes accented letters and numerals.\n\nThe forms are hard and angular, familiar yet foreign, as if read off the signals of a distant system." } } ] },
-        { src: 'assets/projects/kurwa/pangram.webp', aspect: 1400 / 788 },
-        { align: 'right', text: { hu: "A KURWA név eredete a talán legismertebb szláv káromkodás.\n\nA betűtípus az Auren átalakításából indult, de a végeredmény nagyrészt újrarajzolt, az eredetiből már csak nyomokban maradt meg valami.", en: "The name KURWA comes from what is perhaps the best-known Slavic swear word.\n\nThe typeface started as a transformation of Auren, but the final design is largely redrawn, with only traces of the original structure left." } },
-        { stagger: [ { src: 'assets/projects/kurwa/bzet.webp', aspect: 1400 / 788 }, { src: 'assets/projects/kurwa/catalog.webp', aspect: 1400 / 788 } ] },
-        { row: [ { text: { hu: "A plakátokon a betűk bolygókkal, űrkőzetekkel és űrbeli rave-öltözékekkel találkoznak.", en: "In the posters the letters meet planets, space rocks and cosmic rave outfits." } }, { src: 'assets/projects/kurwa/mercury.webp', video: 'assets/projects/kurwa/planets.mp4', loop: true, aspect: 1400 / 788 } ] },
-        { align: 'left', text: { hu: "Kíváncsi voltam, hogyan működne egy teljes alkalmazás, ha csak ezzel az egy betűtípussal építeném fel.\n\nHárom képernyő egy kozmikus techno eseménysorozathoz: a kezdőképernyő bemutatja a fellépőt, a második listázza a bolygókon tartott bulikat, a harmadik pedig a jegy. A címek, a gombok és a rendszerfeliratok is mind KURWA betűtípussal készültek.", en: "I was curious how a complete app would work if it were built with this one typeface only.\n\nThree screens for a cosmic techno event series: the home screen introduces the performer, the second lists the parties held on different planets, and the third is the ticket. Headlines, buttons and system labels are all set in KURWA." } },
+      // MAGAZIN-FEJEZETEK (gépen; Patrik: „lepj meg … mutass egy irányt”): a nyitó adatlap (meta) után a borító, majd fejezetek:
+      // szám, nagy címsor (head), rövid szöveg (text, a jóváhagyott bekezdésekből) és a képek (media) a 12 hasábos rácson.
+      // layout: 'L' szöveg balra, kép jobbra · 'R' kép balra, szöveg jobbra · 'W' széles kép, alatta cím és szöveg ·
+      // 'S' szöveg + lépcsőzetes képpár · 'T' csak szöveg (cím balra, szöveg jobbra). A chaptersAfter a galéria után jön.
+      // (A fejezetcímek új szövegek, Patrik még nem hagyta jóvá őket; az előző, egyoszlopos elrendezés: full / after, git.)
+      meta: [
+        { k: { hu: 'Típus', en: 'Type' }, v: { hu: 'Display betűtípus', en: 'Display typeface' } },
+        { k: { hu: 'Karakterkészlet', en: 'Character set' }, v: { hu: 'Kis- és nagybetűk, ékezetek, számok', en: 'Upper & lower case, accents, numerals' } },
+        { k: { hu: 'Alkalmazás', en: 'Applied to' }, v: { hu: 'Plakátok, app-képernyők', en: 'Posters, app screens' } },
       ],
-      after: [
-        { align: 'right', text: { hu: "A kísérlet megmutatta, hogy a betűtípus nemcsak nagy méretben, hanem UI-elemként is megállja a helyét: címkén, gombon, rendszer-overlayen.\n\nA képernyőket animáltam is: a szövegek betűnként, sci-fi módon íródnak ki, mintha a rendszer épp most töltené be őket.", en: "The experiment showed that the typeface holds up not only at large sizes but also as a UI element: on labels, buttons and system overlays.\n\nI also animated the screens: the text writes itself out letter by letter, sci-fi style, as if the system were loading it right now." } },
+      chapters: [
+        { layout: 'L', head: { hu: 'Latin betűk, cirill hatás', en: 'Latin letters, Cyrillic feel' },
+          text: { hu: "A KURWA display betűtípusnak készült, nagy felületekre: plakátokra, címekre, rövid feliratokra és azonosító jellegű szövegekre.\n\nA betűi latin betűk, de úgy terveztem őket, hogy cirillnek hassanak, mégis olvasható maradjon annak is, aki nem tud cirillül olvasni.", en: "KURWA was designed as a display typeface for large surfaces: posters, headlines, short labels and ID-style text.\n\nIts letters are Latin, but I designed them to feel Cyrillic while staying readable for anyone who can't read Cyrillic." },
+          media: [{ src: 'assets/projects/kurwa/abc.webp', aspect: 1400 / 788 }] },
+        { layout: 'W', head: { hu: 'Ismerős, mégis idegen', en: 'Familiar, yet foreign' },
+          text: { hu: "A karakterkészlet a nagy- és kisbetűk mellett ékezetes változatokat és számokat is tartalmaz.\n\nA formái keményen szögletesek, ismerősek, mégis idegenek, mintha egy távoli rendszer jelzéseiről olvasnánk le őket.", en: "Alongside upper and lower case, the character set includes accented letters and numerals.\n\nThe forms are hard and angular, familiar yet foreign, as if read off the signals of a distant system." },
+          media: [{ src: 'assets/projects/kurwa/pangram.webp', aspect: 1400 / 788 }] },
+        { layout: 'S', head: { hu: 'A név', en: 'The name' },
+          text: { hu: "A KURWA név eredete a talán legismertebb szláv káromkodás.\n\nA betűtípus az Auren átalakításából indult, de a végeredmény nagyrészt újrarajzolt, az eredetiből már csak nyomokban maradt meg valami.", en: "The name KURWA comes from what is perhaps the best-known Slavic swear word.\n\nThe typeface started as a transformation of Auren, but the final design is largely redrawn, with only traces of the original structure left." },
+          media: [{ src: 'assets/projects/kurwa/bzet.webp', aspect: 1400 / 788 }, { src: 'assets/projects/kurwa/catalog.webp', aspect: 1400 / 788 }] },
+        { layout: 'R', head: { hu: 'Bolygók, kőzetek, rave', en: 'Planets, rocks, rave' },
+          text: { hu: "A plakátokon a betűk bolygókkal, űrkőzetekkel és űrbeli rave-öltözékekkel találkoznak.", en: "In the posters the letters meet planets, space rocks and cosmic rave outfits." },
+          media: [{ src: 'assets/projects/kurwa/mercury.webp', video: 'assets/projects/kurwa/planets.mp4', loop: true, aspect: 1400 / 788 }] },
+        { layout: 'T', head: { hu: 'Egy betűtípus, egy app', en: 'One typeface, one app' },
+          text: { hu: "Kíváncsi voltam, hogyan működne egy teljes alkalmazás, ha csak ezzel az egy betűtípussal építeném fel.\n\nHárom képernyő egy kozmikus techno eseménysorozathoz: a kezdőképernyő bemutatja a fellépőt, a második listázza a bolygókon tartott bulikat, a harmadik pedig a jegy. A címek, a gombok és a rendszerfeliratok is mind KURWA betűtípussal készültek.", en: "I was curious how a complete app would work if it were built with this one typeface only.\n\nThree screens for a cosmic techno event series: the home screen introduces the performer, the second lists the parties held on different planets, and the third is the ticket. Headlines, buttons and system labels are all set in KURWA." } },
+      ],
+      chaptersAfter: [
+        { layout: 'T', head: { hu: 'UI-elemként is', en: 'As a UI element too' },
+          text: { hu: "A kísérlet megmutatta, hogy a betűtípus nemcsak nagy méretben, hanem UI-elemként is megállja a helyét: címkén, gombon, rendszer-overlayen.\n\nA képernyőket animáltam is: a szövegek betűnként, sci-fi módon íródnak ki, mintha a rendszer épp most töltené be őket.", en: "The experiment showed that the typeface holds up not only at large sizes but also as a UI element: on labels, buttons and system overlays.\n\nI also animated the screens: the text writes itself out letter by letter, sci-fi style, as if the system were loading it right now." } },
       ],
       // a Kurwa app három képernyője (Patrik Figma Motion animációi, Figma: LxMYU0FhGSzmjmEcDGi6cu, „Frame 57 / 55 / 56 –
       // animáció”): telefon-arányú videók egy sorban, balról jobbra kicsit egymás után indulnak, és a végükön megállnak
@@ -49,6 +67,11 @@ export const PROJECTS = [
   { id: 'P03', name: 'Oldalra fújva',   cat: 'Print', meta: 'Zöldkönyv', image: 'assets/projects/oldalra-fujva/cover.webp', focus: [0.5, 0.52], color: [0.24, 0.92, 0.5],
     detail: {   // a projekt-aloldal saját szövege (a többi mező a DETAIL_TEST-ből jön)
       label: { hu: 'Zsebkönyv · Illusztráció', en: 'Pocketbook · Illustration' },
+      meta: [                                      // a nyitó adatlap sora (az év még hiányzik: Patriktól)
+        { k: { hu: 'Kategória', en: 'Category' }, v: { hu: 'Print · Illusztráció', en: 'Print · Illustration' } },
+        { k: { hu: 'Formátum', en: 'Format' }, v: { hu: 'Zsebkönyv', en: 'Pocketbook' } },
+        { k: { hu: 'Terjedelem', en: 'Scope' }, v: { hu: '24 illusztráció', en: '24 illustrations' } },
+      ],
       // ismertető: a bevezető + a jóváhagyott leírás (a program neve nélkül)
       intro: { hu: '24 kannabiszfajta, 24 fantázianév, 24 illusztráció – egy zsebkönyvben, ami egyszerre informatív(!) és szórakoztató.\n\nEgyetemi feladat volt: 24 illusztráció, mind más stílusban. A keretet én adtam hozzá: minden kép egy kannabiszfajta fantázianevéből indul ki. Az eredmény egy könnyen lapozható kiskiadvány, oldalanként egy illusztrációval és a hozzá tartozó leírással.',
                en: "24 cannabis strains, 24 imaginative names, 24 illustrations – in one pocketbook that's informative(!) and fun at the same time.\n\nA university assignment: 24 illustrations, each in a different style. I added the framework: every image grows out of the imaginative name of a cannabis strain. The result is an easy-to-flip booklet with one illustration and its description on every page." },

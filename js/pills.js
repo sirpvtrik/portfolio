@@ -275,17 +275,19 @@ export const selectedIndex = () => selected;
 function selectPill(i) {
   mode = 'leaving'; selected = i; modeT = 0;
   scrollVel = 0; dragging = false; pointerIn = false;
-  // A többi pill nem esik le (Patrik: „furcsálom, hogy megnyitáskor leesnek a pillek, majd ha legörgetek, megint
-  // leesnek”): visszahúzódik a sötétbe: a kiválasztottól szétnyílik, hátrébb süllyed és összemegy, mintha a kinyíló pill
-  // elnyomná őket; csak egyszer esnek, a lap végén, a halomba (heap.js). Előtte: kis felugrás, majd zuhanás lefelé és hátra.
+  // A torony a kiválasztott pillnél kettényílik (Patrik: „a pillek megnyitása smoothabb legyen, fura, hogy így eltűnnek a
+  // messzeségbe a többi pill”): a fölötte lévők együtt, egyenletesen felcsúsznak, az alatta lévők lecsúsznak, ki a képből,
+  // lágyan gyorsulva és lassulva (a hover-szétcsúszásból folytatva), mélység és zsugorodás nélkül; a kiválasztott közben
+  // kinyílik a projekt-oldallá. Csak egyszer esnek le, a lap végén, a halomba (heap.js). Előtte: hátrahúzódtak a sötétbe
+  // (szétnyíltak, hátrébb süllyedtek, összementek), még előtte kis felugrás után lefelé és hátra zuhantak.
   const LOOP = N * SP, YMAX = LOOP / 2, wrapY = y => ((y + YMAX) % LOOP + LOOP) % LOOP - YMAX;
   const yi = wrapY(pills[i].baseY + scrollPos);
   pills.forEach((pl, j) => {
-    const dd = (wrapY(pl.baseY + scrollPos) - yi) / SP, nb = Math.abs(dd);   // pill-távolság a kiválasztottól (fent +, lent −)
+    const dd = wrapY(pl.baseY + scrollPos) - yi;               // fent +, lent −
     pl.dvy = 0; pl.dvrz = 0;
-    pl.sp = j === i ? 0 : Math.sign(dd) * (0.5 + nb * 0.18);   // ennyivel nyílik szét a kiválasztottól (fel / le)
-    pl.rz0 = j === i ? 0 : (Math.random() - 0.5) * 0.35;
-    pl.delay = j === i ? 0 : nb * 0.035;                       // a szomszédok indulnak először
+    pl.dy0 = pl.dy + (j === i ? 0 : pl.push); if (j !== i) pl.push = 0;   // a hover-szétcsúszás helyéről indul (nem ugrik vissza)
+    pl.sp = j === i ? 0 : (dd >= 0 ? 1 : -1) * (visH * 0.62 + PH * 1.6);
+    pl.rz0 = 0; pl.delay = 0;
   });
   if (onSelectFn) onSelectFn(i);
 }
@@ -311,10 +313,10 @@ function updateDrop(dt) {
       if (j === selected) {                                       // a kiválasztott finoman felúszik és eltűnik
         pl.dy = damp(pl.dy, 0.6, 3, dt); pl.ds = damp(pl.ds, 0, 4.5, dt);
         if (pl.ds > 0.01) busy = true;
-      } else {                                                    // visszahúzódik a sötétbe: szétnyílik, hátrébb süllyed, összemegy
-        pl.dy = damp(pl.dy, pl.sp || 0, 3.2, dt); pl.drz = damp(pl.drz, pl.rz0 || 0, 3, dt);
-        pl.dz = damp(pl.dz, -12, 2.6, dt); pl.ds = damp(pl.ds, 0, 2.4, dt);
-        if (pl.ds > 0.02) busy = true;
+      } else {                                                    // a torony kettényílik: fel / le, ki a képből
+        const t = Math.min(1, (modeT - pl.delay) / 1.05), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        pl.dy = (pl.dy0 || 0) + ((pl.sp || 0) - (pl.dy0 || 0)) * e;
+        if (t < 1) busy = true;
       }
     } else {                                                      // returning: rugó → kis túllendülés, folyékony leérkezés
       const k = 70, d = 11;
