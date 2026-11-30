@@ -64,6 +64,11 @@ function wrap(g, text, maxW) {
   return lines.map(l => l.join(' '));
 }
 
+// A szövegek befolyása (setFlow: patakként jönnek fel, kanyarban befordulnak) KIKAPCSOLVA (Patrik: „szöveggördülést is
+// vegyük ki, mert soknak érzem, maradjunk az előzőnél, amikor összecsukódott”): a szövegek újra széthúzva jönnek fel, és
+// összeállnak (setP, a görgetés vezeti). A befolyás kódja megmaradt; true-val visszakapcsolható.
+const TEXT_FLOW = false;
+
 /* ---------- Elrendezés (px; y: lefelé, a tartalom tetejétől; yc: az elem közepe, s = yc-nél áll a képernyő közepén) ---------- */
 export function drumLayout(o) {
   const { vw, vh, k, name, cat, intro, cover, gallery, meta, label } = o, full = o.full || [], after = o.after || [];
@@ -108,9 +113,9 @@ export function drumLayout(o) {
   // (a hosszabb ismertető feljebb kerül, hogy nyitáskor ne lógjon a képernyő aljára, de a cím alatt maradjon)
   const dY = Math.max(tH / 2 + vh * 0.12 + dH / 2, Math.min(vh * 0.36, vh * 0.4 - dH / 2));
   let y = 0;                                                                       // a következő elem teteje
-  if (mob) {                                                                       // telefonon: középre zárt cím, alatta az ismertető
+  if (mob || !chapters.length) {                                                  // középre zárt cím, alatta az ismertető (a magazin-adatlap csak fejezetekkel)
     items.push({ kind: 'title', w: tW, h: tH, x: 0, name, cat, t, yc: 0 });
-    items.push({ kind: 'desc', w: sW, dW, h: dH, x: 0, lines, ds, dl, spread: true, intro: true, yc: dY });
+    items.push({ kind: 'desc', w: sW, dW, h: dH, x: 0, lines, ds, dl, spread: true, intro: true, letters: true, yc: dY });
     y = dY + dH / 2 + G;
   }
   const add = (it, h) => { it.yc = y + h / 2; items.push(it); y += h; };
@@ -188,7 +193,7 @@ export function drumLayout(o) {
     [cA, cB].forEach(c0 => { if (c0) { c0.yc = top + sh.h + gO + c0.h / 2; c0.intro = true; items.push(c0); } });
     y = top + tot + G;
   };
-  if (!mob) sheet();
+  if (!mob && chapters.length) sheet();
   if (cover) { add({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }, cvH); edges(-cvW / 2, cvW / 2); gap(Gi); }
   // MAGAZIN-FEJEZETEK (detail.chapters / chaptersAfter: { layout, head, text, media }): szám, nagy címsor, rövid szöveg és
   // a képek a rácson, fejezetenként más elrendezésben:
@@ -653,6 +658,16 @@ function makeItem(it, k) {
       const W = it.w, sp = g.measureText(' ').width, pad = 2;
       words = []; nl = it.lines.length; mg = Math.max(sp * 0.45, it.ds * 0.6); ly = it.ds * 0.3;
       it.lines.forEach((l, i) => {
+        if (it.letters) {                            // betűnként (az ismertető): minden betű külön lap, a helye a sor elejétől mérve
+          const ch = [...l], lw = g.measureText(l).width, x0 = (W - lw) / 2, top = i * it.dl;
+          ch.forEach((c, ci) => {
+            if (c === ' ' || c === '\u00a0') return;
+            const xo = g.measureText(ch.slice(0, ci).join('')).width;
+            words.push({ t: c, xa: x0 + xo, xs: x0 + xo, w: g.measureText(c).width, line: i, ci, N: ch.length, lw,
+              top: top - ly / 2, bot: top + it.dl + ly / 2, x: NaN, vx: 0, sx: 1, ph: 0 });
+          });
+          return;
+        }
         const ws = l.split(' ').filter(Boolean), wd = ws.map(w => g.measureText(w).width);
         const sum = wd.reduce((a, b) => a + b, 0), tot = sum + sp * (ws.length - 1);
         const gap = ws.length > 1 ? (W - 2 * pad - sum) / (ws.length - 1) : 0;
@@ -810,6 +825,27 @@ function makeItem(it, k) {
       });
       pa.needsUpdate = true; ca.needsUpdate = true; ga.needsUpdate = true; o.lastU = NaN;
     };
+    // Betűköz-összecsukódás (az ismertető; Patrik: „a projekt elejére akarok egy leírást a munkákról csak, ami görgetésre
+    // összecsukódik szépen és helyére áll”, referencia: egymás alatti sorok, fent szoros, lefelé egyre nagyobb betűközzel,
+    // harang alakban): minden sor betűköze a sor képernyőn elfoglalt helyéből jön: a képernyő közepén (és fölötte) 0, lefelé
+    // a képernyő aljáig fokozatosan nő, legfeljebb 1,2 betűméretnyi, de úgy, hogy a sor kiférjen (a hosszabb sorok így lent
+    // a képernyő szélességéig nyílnak). A görgetés (a lap simított helye) vezeti, időben nem késik: ahogy a sor feljebb ér,
+    // úgy csukódik össze; a betűk a sor közepéhez képest nyílnak szét (középre zárt sorok).
+    o.setTrack = u => {
+      const pa = o.geo.attributes.position, ca = o.geo.attributes.color;
+      if (!pa || !DL) return;
+      const vh = DL.vh, W = it.w, Wmax = DL.vw - (DL.mob ? 28 : 140);
+      words.forEach(wd => {
+        const yb = -u - (wd.y0 + wd.y1) / 2 / k;                       // a sor a képernyő közepe alatt ennyivel (px)
+        const t = THREE.MathUtils.smoothstep(yb, vh * 0.04, vh * 0.5), f = t * t * (1.4 - 0.4 * t);
+        const sMax = Math.min(it.ds * 1.2, Math.max(0, (Wmax - wd.lw) / Math.max(1, wd.N - 1)));
+        const x = wd.xa + wd.w / 2 + (wd.ci - (wd.N - 1) / 2) * sMax * f;
+        const hw = wd.w / 2 + mg, hh = (wd.y0 - wd.y1) / 2, ym = (wd.y0 + wd.y1) / 2;
+        rectWord(wd, (x - hw - W / 2) * k, (x + hw - W / 2) * k, (x - hw - W / 2) * k, (x + hw - W / 2) * k, ym + hh, ym - hh);
+        alphaWord(wd, 0.62 + 0.38 * (1 - f), 0, null);
+      });
+      pa.needsUpdate = true; ca.needsUpdate = true; o.lastU = NaN;
+    };
     // Befolyás alulról (Patrik rajza: a sorok lent függőleges „patakként” jönnek fel, kanyarban befordulnak, és vízszintes
     // sorrá állnak össze; „ne oldalról, hanem lentről”). Minden sor egy pályán halad: függőlegesen jön fel, negyedkörben
     // befordul, és vízszintesen a helyére csúszik; a szavak a pálya irányába fordulnak (függőlegesen az oldalukra dőlve).
@@ -913,7 +949,10 @@ function makeItem(it, k) {
     o.settling = () => !!S.pjLiquid && o.p < 0.999;                     // hullámzás: a széthúzott szöveg kockánként frissül
     o.redraw = () => {                                                  // a betű betöltése után újra
       o.layoutWords();
-      if (it.fx) o.setFx(1 + (o.fv ?? -1)); else o.setFlow(o.fv === undefined ? -1 : o.fv);   // (a régi széthúzás, setP, nem használt)
+      if (it.letters) { if (o.tU !== undefined) o.setTrack(o.tU); }
+      else if (it.fx) o.setFx(TEXT_FLOW ? 1 + (o.fv ?? -1) : (o.gv || 0));
+      else if (TEXT_FLOW) o.setFlow(o.fv === undefined ? -1 : o.fv);
+      else o.setP(o.p);
     };
     o.redraw();
     const lod = m => { m.userData.lod = LOD_BIAS; return m; };
@@ -1133,7 +1172,14 @@ export function updateDrum(dt, s, closing) {
       o.mats.forEach(m => { m.opacity = ca; });
       return;
     }
-    if (it.spread && o.setFlow) {             // a szövegek befolynak (oldalra tettek: a külső szél mentén; középre zártak: középről kettényílva)
+    if (it.spread && it.letters && o.setTrack) {     // az ismertető: a sorok betűköze a helyükből (görgetésre összecsukódik)
+      if (o.tU === undefined || Math.abs(u - o.tU) > 0.25) { o.tU = u; o.setTrack(u); }
+    } else if (it.spread && it.fx && !TEXT_FLOW) {         // a képek közti szövegek saját megjelenése (setFx), a görgetés vezeti
+      const gt = u < 0 ? THREE.MathUtils.smoothstep(u, -vh * 0.58, -vh * 0.04) : 1 + THREE.MathUtils.smoothstep(u, vh * 0.16, vh * 0.48);
+      o.gv = o.gv === undefined ? gt : o.gv + (gt - o.gv) * (1 - Math.exp(-6 * dt));
+      if (Math.abs(o.gv - gt) < 0.001) o.gv = gt;
+      if (Math.abs(o.gv - (o.gP === undefined ? -1 : o.gP)) > 0.0005) { o.gP = o.gv; o.setFx(o.gv, dt); }
+    } else if (it.spread && o.setFlow && TEXT_FLOW) {   // (kikapcsolva) a szövegek befolynak (oldalra tettek: a külső szél mentén; középre zártak: középről kettényílva)
       // Időzítve, nem a görgetéshez kötve (Patrik: „eléggé ugrál”): a szavak a pályán a görgetésnél többszörös utat tesznek
       // meg, így a görgető minden kattanására nagyot lódultak, majd megálltak. Most a görgetés csak a célt adja: ahogy a
       // szöveg alul a képbe ér, befolyik (0), felül kifolyik (+1), lent visszaáll (−1), és a saját tempójában, egyenletesen
@@ -1179,7 +1225,7 @@ export function updateDrum(dt, s, closing) {
       // csúsztak be): az oldalra tett képek és szövegek a pályán lemaradva, lejjebb jönnek, és gyorsabban, lassulva
       // érik utol a helyüket (a közép alatt ~0,18 képernyőnyire); felfelé egyenesen mennek ki
       let ur = u;
-      if (it.slide && it.kind === 'img' && !reduced) ur = u - vh * 0.2 * (1 - ease(THREE.MathUtils.smoothstep(u, -vh * 0.9, -vh * 0.18)));
+      if (it.slide && (it.kind === 'img' || !TEXT_FLOW) && !reduced) ur = u - vh * 0.2 * (1 - ease(THREE.MathUtils.smoothstep(u, -vh * 0.9, -vh * 0.18)));
       placeOnPath(o, ur, k, bendB);
       // a galéria-sor alulról szélesebb közzel jön, középre érve beáll (a név a képével együtt mozdul)
       // (Patrik: gyorsabban zárjanak össze, és legyen sima: a zárás már a közép alatt ~0,2 képernyőnyire befejeződik,

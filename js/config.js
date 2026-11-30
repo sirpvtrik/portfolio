@@ -9,52 +9,29 @@ export const PROJECTS = [
     palette: [[0.74, 0.76, 0.79], [0.56, 0.58, 0.61], [0.42, 0.43, 0.46]] },   // szürkés alufólia (Patrik)
   { id: 'P02', name: 'Kurwa',           cat: 'Font',  meta: '', image: 'assets/projects/kurwa/cover.webp', focus: [0.5, 0.55],
     palette: [[0.84, 0.84, 0.88], [0.62, 0.62, 0.67], [0.47, 0.47, 0.52]],   // ezüst flitter (a kép fekete-fehér)
-    detail: {   // Patrik szövege (HU / EN): az ismertető a cím alatt (középről kettényílva folyik be), a rövid bekezdések a képek között
-      // (Patrik: a portfólió-oldalra nem kell nyelvenként 1500 karakter; az elején egy ismertető a projektről)
+    detail: {   // Patrik szövege (HU / EN): a leírás a cím alatt (betűközzel szétnyílva jön, görgetésre összecsukódik), utána csak a képek
+      // (Patrik: a portfólió-oldalra nem kell nyelvenként 1500 karakter; az elején egy leírás a munkáról)
       label: { hu: 'Display betűtípus', en: 'Display typeface' },
-      intro: { hu: "Szláv space glam és techno-futurizmus egy betűtípusban: a KURWA latin betűi cirillnek hatnak, mégis bárki elolvassa őket. Plakátokon és egy kísérleti alkalmazás három képernyőjén mutatom meg, mire képes.", en: "Slavic space glam and techno-futurism in one typeface: KURWA's Latin letters look Cyrillic, yet anyone can read them. Posters and three screens of an experimental app show what it can do." },
+      // a leírás az oldal elején (Patrik: „a projekt elejére akarok egy leírást a munkákról csak”; a képek között már nincs
+      // szöveg): a jóváhagyott mondatokból
+      intro: { hu: "Szláv space glam és techno-futurizmus egy betűtípusban: a KURWA latin betűi cirillnek hatnak, mégis bárki elolvassa őket. Display betűtípusnak készült, nagy felületekre: plakátokra, címekre, rövid feliratokra. A formái keményen szögletesek, ismerősek, mégis idegenek, mintha egy távoli rendszer jelzéseiről olvasnánk le őket. Plakátokon és egy kísérleti alkalmazás három képernyőjén mutatom meg, mire képes.", en: "Slavic space glam and techno-futurism in one typeface: KURWA's Latin letters look Cyrillic, yet anyone can read them. It was designed as a display typeface for large surfaces: posters, headlines, short labels. The forms are hard and angular, familiar yet foreign, as if read off the signals of a distant system. Posters and three screens of an experimental app show what it can do." },
       text: { hu: "A KURWA display betűtípusnak készült, nagy felületekre: plakátokra, címekre, rövid feliratokra és azonosító jellegű szövegekre. A betűi latin betűk, de úgy terveztem őket, hogy cirillnek hassanak, mégis olvasható maradjon annak is, aki nem tud cirillül olvasni. A formái keményen szögletesek, ismerősek, mégis idegenek, mintha egy távoli rendszer jelzéseiről olvasnánk le őket. A KURWA név eredete a talán legismertebb szláv káromkodás. A betűtípus az Auren átalakításából indult, de a végeredmény nagyrészt újrarajzolt, az eredetiből már csak nyomokban maradt meg valami. A plakátokon a betűk bolygókkal, űrkőzetekkel és űrbeli rave-öltözékekkel találkoznak. Kíváncsi voltam, hogyan működne egy teljes alkalmazás, ha csak ezzel az egy betűtípussal építeném fel. Ezért kísérleteztem három képernyővel egy kozmikus techno eseménysorozathoz: a kezdőképernyő bemutatja a fellépőt, a második listázza a bolygókon tartott bulikat, a harmadik pedig a jegy. A címek, a gombok és a rendszerfeliratok is mind KURWA betűtípussal készültek. A kísérlet megmutatta, hogy a betűtípus nemcsak nagy méretben, hanem UI-elemként is megállja a helyét: címkén, gombon, rendszer-overlayen. A képernyőket animáltam is: a szövegek betűnként, sci-fi módon íródnak ki, mintha a rendszer épp most töltené be őket. A karakterkészlet a nagy- és kisbetűk mellett ékezetes változatokat és számokat is tartalmaz.", en: "KURWA was designed as a display typeface for large surfaces: posters, headlines, short labels and ID-style text. Its letters are Latin, but I designed them to feel Cyrillic while staying readable for anyone who can't read Cyrillic. The forms are hard and angular, familiar yet foreign, as if read off the signals of a distant system. The name KURWA comes from what is perhaps the best-known Slavic swear word. The typeface started as a transformation of Auren, but the final design is largely redrawn, with only traces of the original structure left. In the posters the letters meet planets, space rocks and cosmic rave outfits. I was curious how a complete app would work if it were built with this one typeface only, so I experimented with three screens for a cosmic techno event series: the home screen introduces the performer, the second lists the parties held on different planets, and the third is the ticket. Headlines, buttons and system labels are all set in KURWA. The experiment showed that the typeface holds up not only at large sizes but also as a UI element: on labels, buttons and system overlays. I also animated the screens: the text writes itself out letter by letter, sci-fi style, as if the system were loading it right now. Alongside upper and lower case, the character set includes accented letters and numerals." },   // a képernyőolvasónak (és a régi kártyás nézetnek) egyben
-      // nagy képek és szöveg-blokkok ({ text }) a borító után, a javasolt (Patrik által elfogadott) sorrendben: mi ez (ábécé) → hogyan olvasható
-      // (pangram) → mire képes (БЖЕТ plakát, catalog hangulat, bolygók) → hol működik (app-képernyők a galériában, a végén,
-      // utána jön a kivezetés). A saját 16:9-es arányukban (a borító arányára vágva a catalog jobb szélső szövege levágódna).
-      // A bolygók: Patrik EARTH.gif-je ismétlődő MP4-ként (a poszter az első kockája).
-      // (Változatos méretek is kérhetők: size 'left' / 'right' (kisebb, a borító bal / jobb széléhez igazítva), pair: true (a
-      // következő képpel egymás mellett); Patrik végül egyforma, nagy képeket kért: „ne legyen változó, de az abc mérete tetszik”.)
-      // Változatos elrendezés és tagolt szöveg (Patrik: „ilyesmi elrendezést képzelnék el … alulról-oldalról beúsznának, és
-      // mellé lehetne szöveg, lehetne olyan is, amikor középen van nagyban … a szöveg ne mindig középen legyen”; „a szöveget
-      // tagolni kéne jobban, ne legyenek hatalmas leírások … nem muszáj egy blokkban legyenek”): row: [bal, jobb] (kép és
-      // szöveg egymás mellett), stagger: [jobbra, balra] (lépcsőzetes képpár), { text, align } (oldalra igazított szöveg),
-      // sima kép: középen, nagyban; a szövegben a \n\n bekezdést tagol (üres sor köz). A jóváhagyott szövegek rövid
-      // bekezdésekre bontva, a képek közé szétosztva; az app-kísérlet harmadik része a galéria után (after).
-      // MAGAZIN-FEJEZETEK (gépen; Patrik: „lepj meg … mutass egy irányt”): a nyitó adatlap (meta) után a borító, majd fejezetek:
-      // szám, nagy címsor (head), rövid szöveg (text, a jóváhagyott bekezdésekből) és a képek (media) a 12 hasábos rácson.
-      // layout: 'L' szöveg balra, kép jobbra · 'R' kép balra, szöveg jobbra · 'W' széles kép, alatta cím és szöveg ·
-      // 'S' szöveg + lépcsőzetes képpár · 'T' csak szöveg (cím balra, szöveg jobbra). A chaptersAfter a galéria után jön.
-      // (A fejezetcímek új szövegek, Patrik még nem hagyta jóvá őket; az előző, egyoszlopos elrendezés: full / after, git.)
+      // a nyitó adatlap sora (a magazin-elrendezéshez: csak fejezetekkel (chapters) látszik; Patriknak a magazin nem jött be)
       meta: [
         { k: { hu: 'Típus', en: 'Type' }, v: { hu: 'Display betűtípus', en: 'Display typeface' } },
         { k: { hu: 'Karakterkészlet', en: 'Character set' }, v: { hu: 'Kis- és nagybetűk, ékezetek, számok', en: 'Upper & lower case, accents, numerals' } },
         { k: { hu: 'Alkalmazás', en: 'Applied to' }, v: { hu: 'Plakátok, app-képernyők', en: 'Posters, app screens' } },
       ],
-      chapters: [
-        { layout: 'L', head: { hu: 'Latin betűk, cirill hatás', en: 'Latin letters, Cyrillic feel' },
-          text: { hu: "A KURWA display betűtípusnak készült, nagy felületekre: plakátokra, címekre, rövid feliratokra és azonosító jellegű szövegekre.\n\nA betűi latin betűk, de úgy terveztem őket, hogy cirillnek hassanak, mégis olvasható maradjon annak is, aki nem tud cirillül olvasni.", en: "KURWA was designed as a display typeface for large surfaces: posters, headlines, short labels and ID-style text.\n\nIts letters are Latin, but I designed them to feel Cyrillic while staying readable for anyone who can't read Cyrillic." },
-          media: [{ src: 'assets/projects/kurwa/abc.webp', aspect: 1400 / 788 }] },
-        { layout: 'W', head: { hu: 'Ismerős, mégis idegen', en: 'Familiar, yet foreign' },
-          text: { hu: "A karakterkészlet a nagy- és kisbetűk mellett ékezetes változatokat és számokat is tartalmaz.\n\nA formái keményen szögletesek, ismerősek, mégis idegenek, mintha egy távoli rendszer jelzéseiről olvasnánk le őket.", en: "Alongside upper and lower case, the character set includes accented letters and numerals.\n\nThe forms are hard and angular, familiar yet foreign, as if read off the signals of a distant system." },
-          media: [{ src: 'assets/projects/kurwa/pangram.webp', aspect: 1400 / 788 }] },
-        { layout: 'S', head: { hu: 'A név', en: 'The name' },
-          text: { hu: "A KURWA név eredete a talán legismertebb szláv káromkodás.\n\nA betűtípus az Auren átalakításából indult, de a végeredmény nagyrészt újrarajzolt, az eredetiből már csak nyomokban maradt meg valami.", en: "The name KURWA comes from what is perhaps the best-known Slavic swear word.\n\nThe typeface started as a transformation of Auren, but the final design is largely redrawn, with only traces of the original structure left." },
-          media: [{ src: 'assets/projects/kurwa/bzet.webp', aspect: 1400 / 788 }, { src: 'assets/projects/kurwa/catalog.webp', aspect: 1400 / 788 }] },
-        { layout: 'R', head: { hu: 'Bolygók, kőzetek, rave', en: 'Planets, rocks, rave' },
-          text: { hu: "A plakátokon a betűk bolygókkal, űrkőzetekkel és űrbeli rave-öltözékekkel találkoznak.", en: "In the posters the letters meet planets, space rocks and cosmic rave outfits." },
-          media: [{ src: 'assets/projects/kurwa/mercury.webp', video: 'assets/projects/kurwa/planets.mp4', loop: true, aspect: 1400 / 788 }] },
-        { layout: 'T', head: { hu: 'Egy betűtípus, egy app', en: 'One typeface, one app' },
-          text: { hu: "Kíváncsi voltam, hogyan működne egy teljes alkalmazás, ha csak ezzel az egy betűtípussal építeném fel.\n\nHárom képernyő egy kozmikus techno eseménysorozathoz: a kezdőképernyő bemutatja a fellépőt, a második listázza a bolygókon tartott bulikat, a harmadik pedig a jegy. A címek, a gombok és a rendszerfeliratok is mind KURWA betűtípussal készültek.", en: "I was curious how a complete app would work if it were built with this one typeface only.\n\nThree screens for a cosmic techno event series: the home screen introduces the performer, the second lists the parties held on different planets, and the third is the ticket. Headlines, buttons and system labels are all set in KURWA." } },
-      ],
-      chaptersAfter: [
-        { layout: 'T', head: { hu: 'UI-elemként is', en: 'As a UI element too' },
-          text: { hu: "A kísérlet megmutatta, hogy a betűtípus nemcsak nagy méretben, hanem UI-elemként is megállja a helyét: címkén, gombon, rendszer-overlayen.\n\nA képernyőket animáltam is: a szövegek betűnként, sci-fi módon íródnak ki, mintha a rendszer épp most töltené be őket.", en: "The experiment showed that the typeface holds up not only at large sizes but also as a UI element: on labels, buttons and system overlays.\n\nI also animated the screens: the text writes itself out letter by letter, sci-fi style, as if the system were loading it right now." } },
+      // a borító után a nagy képek a javasolt (Patrik által elfogadott) sorrendben: ábécé → pangram → БЖЕТ → catalog →
+      // bolygók (Patrik EARTH.gif-je ismétlődő MP4-ként), a saját 16:9-es arányukban; a galériában az app-képernyők
+      // a képek egymás után, középen, szöveg nélkül (Patrik: „majd ha görgetünk, szépen hullámosan következnek a projektek”);
+      // az előző, szövegekkel tagolt változat (row / stagger / align) a git-előzményekben
+      full: [
+        { src: 'assets/projects/kurwa/abc.webp', aspect: 1400 / 788 },
+        { src: 'assets/projects/kurwa/pangram.webp', aspect: 1400 / 788 },
+        { src: 'assets/projects/kurwa/bzet.webp', aspect: 1400 / 788 },
+        { src: 'assets/projects/kurwa/catalog.webp', aspect: 1400 / 788 },
+        { src: 'assets/projects/kurwa/mercury.webp', video: 'assets/projects/kurwa/planets.mp4', loop: true, aspect: 1400 / 788 },
       ],
       // a Kurwa app három képernyője (Patrik Figma Motion animációi, Figma: LxMYU0FhGSzmjmEcDGi6cu, „Frame 57 / 55 / 56 –
       // animáció”): telefon-arányú videók egy sorban, balról jobbra kicsit egymás után indulnak, és a végükön megállnak
