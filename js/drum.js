@@ -69,6 +69,11 @@ function wrap(g, text, maxW) {
 // vegyük ki, mert soknak érzem, maradjunk az előzőnél, amikor összecsukódott”): a szövegek újra széthúzva jönnek fel, és
 // összeállnak (setP, a görgetés vezeti). A befolyás kódja megmaradt; true-val visszakapcsolható.
 const TEXT_FLOW = false;
+// A szöveg nyugodtabb (Patrik: „a szöveg ne ugráljon hirtelen görgetésnél inkább”): a leírás sorainak rugalmas betűköze (gyors
+// görgetésnél szétnyíltak, megállva visszarugóztak) kikapcsolva (1 = vissza), a cím és a leírás a képeknél jóval kisebb, lassabban
+// követő görgetés-hajlítást kap (TEXT_BEND), és a sorok összecsukódása időben is simított (o.tUs), így egy nagy görgetés-lépésre
+// sem ugrik
+const TRACK_ELASTIC = 0, TEXT_BEND = 0.35;
 
 /* ---------- Elrendezés (px; y: lefelé, a tartalom tetejétől; yc: az elem közepe, s = yc-nél áll a képernyő közepén) ---------- */
 export function drumLayout(o) {
@@ -586,7 +591,7 @@ let group = null, DL = null, kk = 1, st = null, body = null, items = [];
 let morphT = 99, closeT = -1, ca = 0;
 let tintRv = 0;                                   // a projekt színe a testben: a pill hover-képének kinyílása (megmarad átméretezéskor)
 
-export function drumStart() { morphT = 0; closeT = -1; ca = 0; outroT = 0; bendS = null; bendB = 0; bendV = 0; waveRel = false; }       // nyitás: a pill kinyúlik
+export function drumStart() { morphT = 0; closeT = -1; ca = 0; outroT = 0; bendS = null; bendB = 0; bendV = 0; bendT = 0; waveRel = false; }       // nyitás: a pill kinyúlik
 export function drumSkipIntro() { morphT = 99; }                         // újraépítéskor (átméretezés, csúszka) nincs újra kinyúlás
 export function drumClose() { closeT = 0; }
 // a kivezetés nagy szövege összeállt-e már (és eltelt-e utána egy lélegzetnyi idő): a pillek csak ezután hullanak le
@@ -852,7 +857,7 @@ function makeItem(it, k) {
     o.setTrack = (u, B = 0) => {
       const pa = o.geo.attributes.position, ca = o.geo.attributes.color;
       if (!pa || !DL) return;
-      const vh = DL.vh, W = it.w, Wmax = DL.vw - (DL.mob ? 28 : 140), ve = reduced ? 0 : Math.min(1, Math.abs(B) / (vh * 0.13));
+      const vh = DL.vh, W = it.w, Wmax = DL.vw - (DL.mob ? 28 : 140), ve = reduced ? 0 : TRACK_ELASTIC * Math.min(1, Math.abs(B) / (vh * 0.13));
       words.forEach(wd => {
         const yb = -u - (wd.y0 + wd.y1) / 2 / k;                       // a sor a képernyő közepe alatt ennyivel (px)
         const t = THREE.MathUtils.smoothstep(yb, vh * 0.04, vh * 0.5), f0 = t * t * (1.4 - 0.4 * t), f = f0 + (1 - f0) * 0.55 * ve;
@@ -1102,6 +1107,7 @@ function placeOnPath(o, u, k, B = 0) {
   o.geo.attributes.position.needsUpdate = true;
 }
 let bendB = 0, bendV = 0, bendS = null;          // görgetés-hajlítás: mértéke (px), a görgetés simított sebessége, előző hely
+let bendT = 0;                                   // a cím és a leírás (kisebb, lassabban követő) hajlítása
 let waveRel = false;                             // a kivezetésnél a test elengedte a hullámot (js/waves.js körbeölelés)
 
 /* ---------- Kockánként ---------- */
@@ -1184,6 +1190,8 @@ export function updateDrum(dt, s, closing) {
     const tgt = reduced || closing ? 0 : vh * 0.13 * Math.tanh(bendV / (vh * 1.5));   // Patrik: „lehet kicsit erősebb”, „még erősebb” (előtte 5,5%, majd 8,5%)
     bendB += (tgt - bendB) * (1 - Math.exp(-dt * 7));
     if (Math.abs(bendB) < 0.02) bendB = 0;
+    bendT += (bendB * TEXT_BEND - bendT) * (1 - Math.exp(-dt * 3));   // a szövegé: kisebb és lassabban követ (nem rángat)
+    if (Math.abs(bendT) < 0.02) bendT = 0;
   }
   items.forEach(o => {
     const it = o.it;
@@ -1201,7 +1209,9 @@ export function updateDrum(dt, s, closing) {
       return;
     }
     if (it.spread && it.letters && o.setTrack) {     // az ismertető: a sorok betűköze a helyükből (görgetésre összecsukódik)
-      if (o.tU === undefined || Math.abs(u - o.tU) > 0.25 || Math.abs(bendB - (o.tB || 0)) > 0.3) { o.tU = u; o.tB = bendB; o.setTrack(u, bendB); }
+      // a sor helye időben simítva: a lap egy nagy görgetés-lépésre hirtelen indul, a betűköz ezt ne kövesse ugrásszerűen
+      o.tUs = o.tUs === undefined ? u : o.tUs + (u - o.tUs) * (1 - Math.exp(-6 * dt));
+      if (o.tU === undefined || Math.abs(o.tUs - o.tU) > 0.25 || Math.abs(bendT - (o.tB || 0)) > 0.3) { o.tU = o.tUs; o.tB = bendT; o.setTrack(o.tUs, bendT); }
     } else if (it.spread && it.fx && !TEXT_FLOW) {         // a képek közti szövegek saját megjelenése (setFx), a görgetés vezeti
       const gt = u < 0 ? THREE.MathUtils.smoothstep(u, -vh * 0.58, -vh * 0.04) : 1 + THREE.MathUtils.smoothstep(u, vh * 0.16, vh * 0.48);
       o.gv = o.gv === undefined ? gt : o.gv + (gt - o.gv) * (1 - Math.exp(-6 * dt));
@@ -1254,7 +1264,7 @@ export function updateDrum(dt, s, closing) {
       // érik utol a helyüket (a közép alatt ~0,18 képernyőnyire); felfelé egyenesen mennek ki
       let ur = u;
       if (it.slide && (it.kind === 'img' || !TEXT_FLOW) && !reduced) ur = u - vh * 0.2 * (1 - ease(THREE.MathUtils.smoothstep(u, -vh * 0.9, -vh * 0.18)));
-      placeOnPath(o, ur, k, bendB);
+      placeOnPath(o, ur, k, it.kind === 'title' || it.kind === 'desc' ? bendT : bendB);
       // a galéria-sor alulról szélesebb közzel jön, középre érve beáll (a név a képével együtt mozdul)
       // (Patrik: gyorsabban zárjanak össze, és legyen sima: a zárás már a közép alatt ~0,2 képernyőnyire befejeződik,
       // ötödfokú lágyítással, és időben is simítva, hogy a görgetés egyenetlensége ne látsszon rajta)
