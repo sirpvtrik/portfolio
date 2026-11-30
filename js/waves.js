@@ -13,7 +13,7 @@ export const WU = { uTime: { value: 0 }, uAmp: { value: 0 }, uPush: { value: 0 }
   // egérfény (js/cursor.js állítja): a nyom pontjai pixelben, a mozgás energiája és a kurzor kis fénye
   uCur: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector2(-9999, -9999)) }, uCurE: { value: 0 }, uCurB: { value: 0 }, uCurV: { value: new THREE.Vector2() },
   // körbeölelés (teszt): a szalagok a projekt-test keretét követik (setWaveFrame); 0 → a régi, szélen futó hullám
-  uFrame: { value: new THREE.Vector4(0, 0, 1, 1) }, uFrameR: { value: 0 }, uFrameRf: { value: 0 }, uWrap: { value: 0 }, uHug: { value: 0 }, uHugReach: { value: 0.4 }, uHugW: { value: 0.5 }, uFade: { value: 1 } };
+  uFrame: { value: new THREE.Vector4(0, 0, 1, 1) }, uFrameR: { value: 0 }, uFrameRf: { value: 0 }, uWrap: { value: 0 }, uHug: { value: 0 }, uHugReach: { value: 0.4 }, uHugW: { value: 0.5 } };
 const waveMat = new THREE.ShaderMaterial({
   uniforms: WU, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
   extensions: { derivatives: true }, side: THREE.DoubleSide,
@@ -42,7 +42,6 @@ export function updateWaves(dt) {
   // stílusok messzebbre érnek, azoknál a teljes képernyő
   const W = U.uRes.value.x, H = U.uRes.value.y, sh = WU.uShift.value * Math.max(0, 0.5 * W / H - 0.25);
   updateHug(dt, W, H);
-  if (!hugOn) WU.uRise.value += plainRise;   // kivezetés: a test kiment, a régi hullám alulról úszik fel (lent)
   // körbeölelve a felső / alsó él mentén is futnak: ilyenkor oldalanként a képernyő fele (a shader a kerettől messze kilép)
   WU.uReachN.value = S.wstyle === 2 ? (WU.uHug.value > 0 ? 1 : Math.min(2, (0.41 + sh) * Math.min(H, W * 1.6) / W * 2)) : 2;
 }
@@ -54,28 +53,16 @@ export function updateWaves(dt) {
    A szalag külső széle a test szélére tapad (a sarokban a test valódi ívére), csak a belső széle hullámzik (Patrik: „a szélén
    ne legyen gap … a hullám tapadjon a szélére, és úgy folyjon rá”).
    f: { cx, cy, hw, hh, r } a test végső kerete és sarokíve eszköz-pixelben (alulról mérve), amount: 0 → 1 (a test kinövése); null = nincs */
-// Kivezetés (Patrik: „az alja túl gyorsan reagál”): a szalagok a testre tapadva, vele együtt gördülnek ki felfelé (előtte a
-// kigördülés elején a test szélétől elváltak, és a képernyő szélére bomlottak ki, az alsó ívük a test alá lógott). Amikor a test
-// már kiment (gone), a régi, szélen futó hullám lassan alulról felúszik (plainRise 1 → 0); visszagörgetve előbb lesüllyed, és
-// csak utána tapadnak újra a visszatérő testre, elhalványulásból (hugFade), így nincs ugrás.
-let hugT = 0, hugV = 0, frame = null, gone = false, hugOn = true, plainRise = 0, hugFade = 1;
-export function setWaveFrame(f, amount = 1, isGone = false) {
-  frame = f; hugT = f ? amount : 0; gone = !!(f && isGone);
-  if (!f) { hugOn = true; plainRise = 0; hugFade = 1; }
+// Egy hullám van (Patrik: „mikor legörgetek, akkor simuljon ki, … egy hullám van, amit a projekt pillje meggörbíthet”): a
+// kivezetésnél (a test felfelé kigördül) ugyanez a hullám a helyén, lassan kiegyenesedik a képernyő szélére. A keretét nem
+// húzzuk fel a testtel: úgy az alja a görgetéssel együtt, túl gyorsan mozdult (Patrik: „az alja túl gyorsan reagál”), és utána
+// egy második hullám úszott fel alulról (az sem kellett). Az átmenet időben is simított (damp), így a görgetés lépései nem rángatják.
+let hugT = 0, hugV = 0, frame = null;
+export function setWaveFrame(f, amount = 1) {
+  frame = f; hugT = f ? amount : 0;
 }
 function updateHug(dt, W, H) {
-  const want = S.wstyle === 2 && S.whug > 0;
-  if (frame && want) {
-    if (gone && hugOn) { hugOn = false; plainRise = 1; hugV = 0; }   // a szalagok a testtel a képen kívül: átváltás észrevétlenül
-    if (gone) plainRise = damp(plainRise, 0, 1.4, dt);
-    else if (!hugOn) {
-      plainRise = damp(plainRise, 1, 3, dt);
-      if (plainRise > 0.99) { hugOn = true; hugFade = 0; hugV = hugT; }
-    }
-  } else if (!hugOn) { hugOn = true; hugFade = 1; plainRise = 0; }
-  hugFade = Math.min(1, hugFade + dt / 0.45);
-  WU.uFade.value = hugOn ? hugFade * hugFade * (3 - 2 * hugFade) : 1;
-  hugV = damp(hugV, want && hugOn ? hugT : 0, 8, dt);
+  hugV = damp(hugV, S.wstyle === 2 && S.whug > 0 ? hugT : 0, 4, dt);
   if (hugV < 1e-3) hugV = 0;
   const g = hugV, f = frame || { cx: W / 2, cy: H / 2, hw: W / 2, hh: H / 2, r: 0 };
   // a keret a képernyőből a test keretébe hajlik át (g = 0-nál pontosan a régi hullám)

@@ -31,7 +31,6 @@ export const waveFS = /* glsl */`
   uniform float uWrap;    // ennyit futnak tovább a sarkon túl, a felső / alsó él mentén (px)
   uniform float uHug, uHugReach;   // uHugReach: eddig ér be a hullám (képernyő-egységben), a keret-koordináták varrata előtt
   uniform float uHugW;    // körbeölelve a szalag vastagsága (1 = az első változat; Glass panel „Szalag vastagsága”)
-  uniform float uFade;    // a Folyékony hullám áttűnése (a kivezetésből visszagörgetve a testre tapadó szalagok így jönnek elő)
   varying float vSide;
   // a spektrum 6 sávból, harang-görbékkel összemosva → teljesen sima, nincs lépcső a vonalon
   float specAt(float m) {
@@ -168,8 +167,10 @@ export const waveFS = /* glsl */`
     }
     float m2 = (a + b) * 0.5;                                          // a szalag dőlése (a képernyő-deriváltból; a és b csak a hossz
     float sl = length(vec2(dFdx(m2), dFdy(m2))) * Hs;                  // mentén változik, így a gradiens a szalag irányába mutat)
-    sl = sl < 3.0 ? sl : 3.0;   // korlát: a keret-koordináták varratánál (a sarok átlója, a kilépés határa) a derivált ugrik, és
-                                // korlát nélkül ott pontozott fényvonal rajzolódott (NaN-ra is 3)
+    // a keret-koordináták varratánál (a sarok átlója, a kilépés határa) a derivált hamisan nagyra ugrik: ott korlát nélkül
+    // pontozott, korláttal halvány átlós fényvonal rajzolódott (a körbeölelés átmenetében); valódi szalagnál ekkora dőlés nincs,
+    // ezért ilyenkor 0 (NaN-ra is). A régi hullámon (uHug = 0) változatlan.
+    if (uHug > 0.0 && !(sl < 3.0)) sl = 0.0;
     float inv = Hs / sqrt(1.0 + sl * sl);
     float da = (xe - a) * inv, db = (b - xe) * inv;                    // távolság a két széltől, pixelben (belül pozitív)
     float inside = smoothstep(-0.8, 0.8, da) * smoothstep(-0.8, 0.8, db);
@@ -248,7 +249,7 @@ export const waveFS = /* glsl */`
   }
   void main() {
     vec2 px = gl_FragCoord.xy;
-    vec3 l = (uStyle > 1.5 ? liquid(px, vSide) * 1.25 * uFade : ribbons(px, vSide) * (uStyle < 0.5 ? 0.75 : 1.0)) * uGain;
+    vec3 l = (uStyle > 1.5 ? liquid(px, vSide) * 1.25 : ribbons(px, vSide) * (uStyle < 0.5 ? 0.75 : 1.0)) * uGain;
     float yt = 1.0 - gl_FragCoord.y / uRes.y;                         // 0 fent, 1 lent
     // felvillanás kattintáskor: a lefelé futó színhatár előtt fényes sáv, közben az egész kicsit felragyog, majd lecseng
     float f = uColFront;

@@ -1142,10 +1142,10 @@ export function updateDrum(dt, s, closing) {
     clipU.uClip.value.set((DL.vw / 2 + body.holder.position.x * px) * dpr, (DL.vh / 2 + body.holder.position.y * px) * dpr, hw * dpr, hh * dpr);
     clipU.uClipR.value = Math.min(hw, hh, (PH / 2) * sxy * px) * dpr;
     // körbeölelés (teszt, js/waves.js): a hullámszalagok a test végső keretét követik; ahogy a test kinő, úgy hajlanak át;
-    // a kivezetésnél a testre tapadva vele együtt gördülnek ki, és amikor már kiment, a régi hullám úszik fel a szélen
+    // a kivezetésnél (a test felfelé kigördül) ugyanez a hullám a helyén fokozatosan kiegyenesedik (a keret nem megy fel a testtel)
     const hwF = (PW / 2 + body.dxF) * body.sc1 * px, hhF = (PH / 2 + body.dyF) * body.sc1 * px;
-    setWaveFrame({ cx: DL.vw / 2 * dpr, cy: (DL.vh / 2 + ex * mp) * dpr, hw: hwF * dpr, hh: hhF * dpr, r: Math.min(hwF, hhF, (PH / 2) * body.sc1 * px) * dpr },
-      ease(grow), ex * mp > DL.vh + Math.min(20, DL.outro.th / 2 - 2));
+    setWaveFrame({ cx: DL.vw / 2 * dpr, cy: DL.vh / 2 * dpr, hw: hwF * dpr, hh: hhF * dpr, r: Math.min(hwF, hhF, (PH / 2) * body.sc1 * px) * dpr },
+      ease(grow) * (1 - THREE.MathUtils.smoothstep(ex, 0, DL.vh * 0.8)));
   }
   // a pill színe a testben: kitölti a testet, és ahogy a test kinő, halványra vált; csukáskor visszahúzódik
   if (body.tint) {
