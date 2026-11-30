@@ -670,13 +670,15 @@ function makeItem(it, k) {
         Yt[pp] = Math.max(Yt[pp] ?? -Infinity, q.Y); Yb[pp] = Math.min(Yb[pp] ?? Infinity, q.Y);
         Xs[q.m] = Math.min(Xs[q.m] ?? Infinity, q.s);
       });
-      const ec = 0.2;
+      const ec = 0.14;
       const P = [0, 0];
       G.forEach(q => {
         const m = q.m, lp = LP[q.line] || { p: 0, k: 0 }, pp = lp.p, n = PN[pp] || 1, r = n > 1 ? lp.k / (n - 1) : 0;
         // a bekezdés saját haladása (befelé: 1 → 0; kifelé: 0 → 1), a felső bekezdés előbb
         const t0 = pp * 0.85 * PL, gp = out ? clamp((g - t0) / PL, 0, 1) : 1 - clamp((1 - g - t0) / PL, 0, 1);
-        const gl = clamp(out ? (gp - d * r) / (1 - d) : (gp - d * (1 - r)) / (1 - d), 0, 1), e = ease(gl);
+        // e: a sor hátralévő útja (1 → 0); hatványos lágyítás: befelé lendülettel érkezik, és hosszan, finoman lassulva áll
+        // be a helyére, kifelé lágyan indul (a smoothstep a közepén meglódult; Patrik: „nem elég smooth”)
+        const gl = clamp(out ? (gp - d * r) / (1 - d) : (gp - d * (1 - r)) / (1 - d), 0, 1), e = Math.pow(gl, 2.4);
         const Rb = out ? R0 + (Yt[pp] - q.Y) : R0 + (q.Y - Yb[pp]);
         const Hs = R0 + (Yt[pp] - Yb[pp]) + gap;                        // középre zártnál: a szétnyílt sor fél-rése (a legnagyobb kanyar + köz)
         // S0: ahonnan a sor a végső helyén indul (x'); H: ahol most a vízszintes szakasz kezdődik (a kanyarok közös középpontja
@@ -944,12 +946,24 @@ export function updateDrum(dt, s, closing) {
       if (Math.abs(o.gv - gt) < 0.001) o.gv = gt;
       if (Math.abs(o.gv - (o.gP === undefined ? -1 : o.gP)) > 0.0005) { o.gP = o.gv; o.setFx(o.gv, dt); }
     } else if (it.spread && o.setFlow) {             // a szövegek befolynak (oldalra tettek: a külső szél mentén; középre zártak: középről kettényílva)
-      // a bevezető (ismertető) a lap tetején áll, nem jön alulról: a projekt kinyílásakor magától folyik be (~2,4 s)
-      if (it.intro) o.auto = (o.auto || 0) + (ca > 0.6 && !closing ? dt / 2.4 : 0);
-      const ft = u < 0 ? (it.intro ? -(1 - ease(clamp((o.auto || 0) - 0.12, 0, 1))) : -THREE.MathUtils.smoothstep(-u, vh * 0.22, vh * 0.66))
-        : THREE.MathUtils.smoothstep(u, vh * 0.16, vh * 0.5);
-      o.fv = o.fv === undefined ? ft : o.fv + (ft - o.fv) * (1 - Math.exp(-5 * dt));
-      if (Math.abs(o.fv - ft) < 0.001) o.fv = ft;
+      // Időzítve, nem a görgetéshez kötve (Patrik: „eléggé ugrál”): a szavak a pályán a görgetésnél többszörös utat tesznek
+      // meg, így a görgető minden kattanására nagyot lódultak, majd megálltak. Most a görgetés csak a célt adja: ahogy a
+      // szöveg alul a képbe ér, befolyik (0), felül kifolyik (+1), lent visszaáll (−1), és a saját tempójában, egyenletesen
+      // halad oda (a lágyítást a setFlow adja). Kis hiszterézissel, hogy a határon ne billegjen. A projekt kinyílásáig vár
+      // (így a lap tetején álló ismertető nyitáskor magától folyik be).
+      let T = o.fT ?? -1;
+      if (ca < 0.6 && !closing) T = -1;
+      else if (u > vh * 0.3) T = 1;
+      else if (u > -vh * 0.55 && u < vh * 0.24) T = 0;
+      else if (u < -vh * 0.62) T = -1;
+      o.fT = T;
+      if (o.fv === undefined) o.fv = -1;
+      if (!o.fDur) {                                 // tempó: bekezdésenként (telefonon soronként) kicsit hosszabb
+        const np = it.lines.filter(l => !l).length + 1, nlin = it.lines.filter(Boolean).length;
+        o.fDur = it.w < 560 ? 1.2 + 0.18 * nlin : 1.9 + 0.6 * (np - 1) + 0.04 * nlin;
+      }
+      const dur = (T > o.fv ? o.fv >= 0 : o.fv > 0) ? o.fDur * 0.75 : o.fDur;   // kifelé kicsit gyorsabb
+      o.fv = reduced ? T : o.fv + clamp(T - o.fv, -dt / dur, dt / dur);
       if (o.fP === undefined || Math.abs(o.fv - o.fP) > 0.0005) { o.fP = o.fv; o.setFlow(o.fv); }
     } else if (it.spread) {                          // a leírás szavai felfelé jövet, a közép alatt állnak össze
       // hosszabb úton áll össze (ahogy beér, a középig), és időben simítva követi a görgetést (Patrik: „kicsit gyorsan
