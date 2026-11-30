@@ -586,7 +586,7 @@ let group = null, DL = null, kk = 1, st = null, body = null, items = [];
 let morphT = 99, closeT = -1, ca = 0;
 let tintRv = 0;                                   // a projekt színe a testben: a pill hover-képének kinyílása (megmarad átméretezéskor)
 
-export function drumStart() { morphT = 0; closeT = -1; ca = 0; outroT = 0; bendS = null; bendB = 0; bendV = 0; }       // nyitás: a pill kinyúlik
+export function drumStart() { morphT = 0; closeT = -1; ca = 0; outroT = 0; bendS = null; bendB = 0; bendV = 0; waveRel = false; }       // nyitás: a pill kinyúlik
 export function drumSkipIntro() { morphT = 99; }                         // újraépítéskor (átméretezés, csúszka) nincs újra kinyúlás
 export function drumClose() { closeT = 0; }
 // a kivezetés nagy szövege összeállt-e már (és eltelt-e utána egy lélegzetnyi idő): a pillek csak ezután hullanak le
@@ -1102,6 +1102,7 @@ function placeOnPath(o, u, k, B = 0) {
   o.geo.attributes.position.needsUpdate = true;
 }
 let bendB = 0, bendV = 0, bendS = null;          // görgetés-hajlítás: mértéke (px), a görgetés simított sebessége, előző hely
+let waveRel = false;                             // a kivezetésnél a test elengedte a hullámot (js/waves.js körbeölelés)
 
 /* ---------- Kockánként ---------- */
 export function updateDrum(dt, s, closing) {
@@ -1141,11 +1142,15 @@ export function updateDrum(dt, s, closing) {
     const hw = (PW / 2 + body.dx) * sxy * px, hh = (PH / 2 + body.dy) * sxy * px;
     clipU.uClip.value.set((DL.vw / 2 + body.holder.position.x * px) * dpr, (DL.vh / 2 + body.holder.position.y * px) * dpr, hw * dpr, hh * dpr);
     clipU.uClipR.value = Math.min(hw, hh, (PH / 2) * sxy * px) * dpr;
-    // körbeölelés (teszt, js/waves.js): a hullámszalagok a test végső keretét követik; ahogy a test kinő, úgy hajlanak át;
-    // a kivezetésnél (a test felfelé kigördül) ugyanez a hullám a helyén fokozatosan kiegyenesedik (a keret nem megy fel a testtel)
+    // körbeölelés (teszt, js/waves.js): a hullámszalagok a test végső keretét követik; ahogy a test kinő, úgy hajlanak át.
+    // Kivezetés (Patrik: „egy hullám van, amit a projekt pillje meggörbíthet”; „az alja még mindig kilóg és be van húzva, miközben
+    // már nincs is ott a pill … lassan történik”): amint a test elindul felfelé, a hullám elengedi, és rugószerűen, gyorsan
+    // (waves.js, ~0,35 s) kisimul a képernyő szélére; addig a keret a test aljával megy, így a behúzott rész nem lóg ki alóla.
+    // Visszagörgetve, amikor a test a helyére ért, ugyanígy visszahajlik (kis hiszterézissel, hogy a határon ne villogjon).
+    if (ex * mp > 24) waveRel = true; else if (ex * mp < 8) waveRel = false;
     const hwF = (PW / 2 + body.dxF) * body.sc1 * px, hhF = (PH / 2 + body.dyF) * body.sc1 * px;
-    setWaveFrame({ cx: DL.vw / 2 * dpr, cy: DL.vh / 2 * dpr, hw: hwF * dpr, hh: hhF * dpr, r: Math.min(hwF, hhF, (PH / 2) * body.sc1 * px) * dpr },
-      ease(grow) * (1 - THREE.MathUtils.smoothstep(ex, 0, DL.vh * 0.8)));
+    setWaveFrame({ cx: DL.vw / 2 * dpr, cy: (DL.vh / 2 + ex * mp) * dpr, hw: hwF * dpr, hh: hhF * dpr, r: Math.min(hwF, hhF, (PH / 2) * body.sc1 * px) * dpr },
+      waveRel ? 0 : ease(grow));
   }
   // a pill színe a testben: kitölti a testet, és ahogy a test kinő, halványra vált; csukáskor visszahúzódik
   if (body.tint) {

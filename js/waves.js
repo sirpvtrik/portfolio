@@ -54,15 +54,16 @@ export function updateWaves(dt) {
    ne legyen gap … a hullám tapadjon a szélére, és úgy folyjon rá”).
    f: { cx, cy, hw, hh, r } a test végső kerete és sarokíve eszköz-pixelben (alulról mérve), amount: 0 → 1 (a test kinövése); null = nincs */
 // Egy hullám van (Patrik: „mikor legörgetek, akkor simuljon ki, … egy hullám van, amit a projekt pillje meggörbíthet”): a
-// kivezetésnél (a test felfelé kigördül) ugyanez a hullám a helyén, lassan kiegyenesedik a képernyő szélére. A keretét nem
-// húzzuk fel a testtel: úgy az alja a görgetéssel együtt, túl gyorsan mozdult (Patrik: „az alja túl gyorsan reagál”), és utána
-// egy második hullám úszott fel alulról (az sem kellett). Az átmenet időben is simított (damp), így a görgetés lépései nem rángatják.
+// kivezetésnél, amint a test elindul felfelé, a drum.js elengedi (amount 0), és ugyanez a hullám rugószerűen, gyorsan (~0,35 s)
+// kiegyenesedik a képernyő szélére; közben a keret a test aljával megy (a középpontja g arányában), így a behúzott rész nem
+// lóg ki a test alól. Kipróbáltuk és elvetettük: a görgetéssel arányos, lassú kisimulás a helyén (Patrik: „az alja még mindig
+// kilóg és be van húzva, miközben már nincs is ott a pill … lassan történik”), és egy második hullám alulról.
 let hugT = 0, hugV = 0, frame = null;
 export function setWaveFrame(f, amount = 1) {
   frame = f; hugT = f ? amount : 0;
 }
 function updateHug(dt, W, H) {
-  hugV = damp(hugV, S.wstyle === 2 && S.whug > 0 ? hugT : 0, 4, dt);
+  hugV = damp(hugV, S.wstyle === 2 && S.whug > 0 ? hugT : 0, 8, dt);
   if (hugV < 1e-3) hugV = 0;
   const g = hugV, f = frame || { cx: W / 2, cy: H / 2, hw: W / 2, hh: H / 2, r: 0 };
   // a keret a képernyőből a test keretébe hajlik át (g = 0-nál pontosan a régi hullám)
