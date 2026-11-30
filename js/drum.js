@@ -72,8 +72,14 @@ export function drumLayout(o) {
   const t = { size: mob ? 30 : Math.max(26, 40 * f), csize: mob ? 16 : Math.max(14, 20 * f), gap: mob ? 12 : Math.max(10, 15 * f) };
   const tW = mob ? vw - 40 : Math.min(vw - 80, 760 * f), tH = t.size * 1.3 + t.gap + t.csize * 1.6;
   const ds = mob ? 15 : Math.max(14, 16 * f), dl = ds * 1.5, dW = mob ? vw - 110 : Math.max(320, 572 * f);   // telefonon beljebb: a szélén az üveg lencséje tör
-  measure.font = `400 ${ds}px ${FONT}`;
-  const lines = wrap(measure, intro || '', dW);
+  // tagolt szöveg (Patrik: „nem muszáj egy blokkban legyenek”): a \n\n bekezdést választ el, köztük egy üres sor
+  const wrapP = (txt, w) => {
+    measure.font = `400 ${ds}px ${FONT}`;
+    const out = [];
+    (txt || '').split(/\n\s*\n/).forEach((p, i) => { if (i) out.push(''); out.push(...wrap(measure, p.trim(), w)); });
+    return out;
+  };
+  const lines = wrapP(intro, dW);
   const dH = Math.max(1, lines.length) * dl + ds * 0.6;
   // borító (Figma: 1131 × 712, 20 px sarok)
   // a nagy képek (a borító is) gépen egyformán nagyok: a képernyő szélessége − 170 px (a test lencséje előtt megáll),
@@ -97,8 +103,9 @@ export function drumLayout(o) {
   items.push({ kind: 'title', w: tW, h: tH, x: 0, name, cat, t, yc: 0 });
   // a leírás kezdetben a képernyő alján (széthúzva), felfelé jövet áll össze
   const sW = mob ? vw - 84 : Math.max(dW + 24, vw - 160);                      // a szélén ne érjen bele az üveg lencséjébe
-  const dY = vh * 0.36;
-  items.push({ kind: 'desc', w: sW, dW, h: dH, x: 0, lines, ds, dl, spread: true, yc: dY });
+  // (a hosszabb ismertető feljebb kerül, hogy nyitáskor ne lógjon a képernyő aljára, de a cím alatt maradjon)
+  const dY = Math.max(tH / 2 + vh * 0.12 + dH / 2, Math.min(vh * 0.36, vh * 0.4 - dH / 2));
+  items.push({ kind: 'desc', w: sW, dW, h: dH, x: 0, lines, ds, dl, spread: true, intro: true, yc: dY });
   let y = dY + dH / 2 + G;                                                         // a következő elem teteje
   const add = (it, h) => { it.yc = y + h / 2; items.push(it); y += h; };
   // a képek közti szövegek is széthúzva jönnek, mint a bevezető (Patrik: „ne álljanak egyben”); { text, fx } a config-ban
@@ -109,13 +116,6 @@ export function drumLayout(o) {
   const Gi = Gt;
   let lastGap = 0;
   const gap = v => { y += v; lastGap = v; };
-  // tagolt szöveg (Patrik: „nem muszáj egy blokkban legyenek”): a \n\n bekezdést választ el, köztük egy üres sor
-  const wrapP = (txt, w) => {
-    measure.font = `400 ${ds}px ${FONT}`;
-    const out = [];
-    (txt || '').split(/\n\s*\n/).forEach((p, i) => { if (i) out.push(''); out.push(...wrap(measure, p.trim(), w)); });
-    return out;
-  };
   const CWd = vw - 170, sideW = CWd * 0.56, colT = CWd * 0.38;                    // a változatos elrendezés sávja, kép, szöveg-oszlop
   // a legutóbbi kép(blokk) bal és jobb széle: az oldalra tett szöveg ehhez a szélhez igazodik (Patrik: „a szöveg ilyenkor
   // elég furán van elhelyezkedve”: a sáv szélén, a fölötte lévő képtől messze, elszakadva állt)
@@ -630,42 +630,72 @@ function makeItem(it, k) {
       pa.needsUpdate = true; ca.needsUpdate = true; ga.needsUpdate = true; o.lastU = NaN;
     };
     // Befolyás alulról (Patrik rajza: a sorok lent függőleges „patakként” jönnek fel, kanyarban befordulnak, és vízszintes
-    // sorrá állnak össze; „ne oldalról, hanem lentről”): az oldalra tett szövegeknél a széthúzás helyett. Minden sor egy
-    // pályán halad: a szöveg külső oldalán (a képernyő széle felé) függőlegesen jön fel, negyedkörben befordul, és vízszintesen
-    // a helyére csúszik; a szavak a pálya irányába fordulnak (függőlegesen az oldalukra dőlve). A kanyarok koncentrikusak
-    // (felül a legnagyobb), így a patakok egymás mellett futnak; a felső sor ér be előbb. Kimenetkor (felfelé) ugyanezen az
-    // oldalon, felfelé kanyarodva folynak ki. fv: −1 = lent, a patakban; 0 = összeállt; +1 = felül kifolyt.
+    // sorrá állnak össze; „ne oldalról, hanem lentről”). Minden sor egy pályán halad: függőlegesen jön fel, negyedkörben
+    // befordul, és vízszintesen a helyére csúszik; a szavak a pálya irányába fordulnak (függőlegesen az oldalukra dőlve).
+    //  - oldalra tett szöveg (it.align): a szöveg külső oldalán (a képernyő széle felé) jön fel, egy irányba fordul
+    //  - középre zárt szöveg (a bevezető / ismertető; Patrik: „középről kettényílik”): középen jönnek fel a patakok, a sor
+    //    bal fele balra, a jobb fele jobbra fordul; addig a sor középen szét van nyílva (a két fél a kanyarok szélességével
+    //    távolabb), és csak amikor már minden szava vízszintesen áll, zárul össze középen (ec: a lefutás utolsó ~20%-a); így a
+    //    két belső szó nem kanyarodik egymásra
+    // A kanyarok bekezdésenként koncentrikusak (felül a legnagyobb), így a patakok egymás mellett futnak; a felső sor ér be
+    // előbb, és a bekezdések egymás után jönnek (így a kanyarok kisebbek, és a két bekezdés patakjai nem futnak egymáson).
+    // Kimenetkor (felfelé) ugyanígy, felfelé kanyarodva folynak ki. fv: −1 = lent, a patakban; 0 = összeállt; +1 = kifolyt.
     o.setFlow = fv => {
       const pa = o.geo.attributes.position, ca = o.geo.attributes.color, ga = gGeo.attributes.color;
       if (!pa || !words.length) return;
-      const m = it.x > 0 ? -1 : 1, W = it.w, g = Math.abs(fv), out = fv > 0, d = 0.3, HP = Math.PI / 2;
-      const R0 = it.dl * 1.2, V0 = it.ds * 6;
-      // sorok (tükrözött koordinátában: a külső szél felé csökken x')
-      const L = [];
+      const split = !it.align, mS = it.x > 0 ? -1 : 1, W = it.w, g = Math.abs(fv), out = fv > 0, d = 0.3, HP = Math.PI / 2;
+      const R0 = it.dl * 2, V0 = it.ds * 6, gap = it.ds * 0.9;            // R0: a legkisebb kanyar (nagyobb ívben a hosszú szavak kevésbé lógnak ki)
+      // csoportok: soronként (középre zártnál a sor két fele külön), tükrözött koordinátában (x' = m·x: a haladás iránya +)
+      const G = new Map(), Xs = {};
       words.forEach((wd, j) => {
+        const xc = wd.xa + wd.w / 2 - W / 2, m = split ? (xc >= 0 ? 1 : -1) : mS, key = wd.line * 2 + (m > 0 ? 1 : 0);
         const a0 = m * (wd.xa - W / 2), a1 = m * (wd.xa + wd.w - W / 2);
-        const q = L[wd.line] || (L[wd.line] = { s: Infinity, e: -Infinity, Y: (wd.y0 + wd.y1) / 2 / k, ws: [] });
+        let q = G.get(key);
+        if (!q) G.set(key, q = { line: wd.line, m, s: Infinity, e: -Infinity, Y: (wd.y0 + wd.y1) / 2 / k, ws: [] });
         q.s = Math.min(q.s, a0, a1); q.e = Math.max(q.e, a0, a1); q.ws.push(j);
       });
-      let Xs = Infinity, Yt = -Infinity, Yb = Infinity;
-      L.forEach(q => { if (!q) return; Xs = Math.min(Xs, q.s); Yt = Math.max(Yt, q.Y); Yb = Math.min(Yb, q.Y); });
+      // bekezdések (az üres sor választja el őket): sorszám a bekezdésen belül, és a bekezdés sorainak száma
+      const LP = [], PN = [];
+      // keskeny képernyőn (telefon) soronként, egymás után: ott a bekezdésnyi koncentrikus kanyar túl szélesre nyitná a sort
+      const narrow = W < 560;
+      { let pi = 0, li = 0; it.lines.forEach((l, i) => {
+        if (!l) { if (li) { pi++; li = 0; } LP[i] = null; return; }
+        if (narrow && li) { pi++; li = 0; }
+        LP[i] = { p: pi, k: li++ }; PN[pi] = li;
+      }); }
+      const NP = PN.length || 1, PL = 1 / (1 + (NP - 1) * 0.85);            // bekezdésenkénti időablak (kicsit átfedve)
+      const Yt = [], Yb = [];
+      G.forEach(q => {
+        const pp = (LP[q.line] || { p: 0 }).p;
+        Yt[pp] = Math.max(Yt[pp] ?? -Infinity, q.Y); Yb[pp] = Math.min(Yb[pp] ?? Infinity, q.Y);
+        Xs[q.m] = Math.min(Xs[q.m] ?? Infinity, q.s);
+      });
+      const ec = 0.2;
       const P = [0, 0];
-      L.forEach((q, i) => {
-        if (!q) return;
-        const r = nl > 1 ? i / (nl - 1) : 0;
-        const gl = clamp(out ? (g - d * r) / (1 - d) : (g - d * (1 - r)) / (1 - d), 0, 1), e = ease(gl);
-        const R = out ? R0 + (Yt - q.Y) : R0 + (q.Y - Yb), len = q.e - Xs, D = e * (len + R * HP + V0);
+      G.forEach(q => {
+        const m = q.m, lp = LP[q.line] || { p: 0, k: 0 }, pp = lp.p, n = PN[pp] || 1, r = n > 1 ? lp.k / (n - 1) : 0;
+        // a bekezdés saját haladása (befelé: 1 → 0; kifelé: 0 → 1), a felső bekezdés előbb
+        const t0 = pp * 0.85 * PL, gp = out ? clamp((g - t0) / PL, 0, 1) : 1 - clamp((1 - g - t0) / PL, 0, 1);
+        const gl = clamp(out ? (gp - d * r) / (1 - d) : (gp - d * (1 - r)) / (1 - d), 0, 1), e = ease(gl);
+        const Rb = out ? R0 + (Yt[pp] - q.Y) : R0 + (q.Y - Yb[pp]);
+        const Hs = R0 + (Yt[pp] - Yb[pp]) + gap;                        // középre zártnál: a szétnyílt sor fél-rése (a legnagyobb kanyar + köz)
+        // S0: ahonnan a sor a végső helyén indul (x'); H: ahol most a vízszintes szakasz kezdődik (a kanyarok közös középpontja
+        // fölött, így koncentrikusak, és a függőleges patakok egymás mellett, a középtől legalább `gap`-re futnak); D: mennyivel
+        // van még hátrébb a pályán
+        const S0 = split ? 0 : Xs[m], R = Rb;
+        const H = split ? Hs * ease(clamp(e / ec, 0, 1)) : S0;
+        const D = (split ? clamp((e - ec) / (1 - ec), 0, 1) : e) * (q.e - S0 + R * HP + V0);
         q.ws.forEach(j => {
-          const wd = words[j], sc = m * (wd.xa + wd.w / 2 - W / 2) - Xs, a = sc - D;
+          const wd = words[j], sc = m * (wd.xa + wd.w / 2 - W / 2) - S0, a = sc - D;
           let th;
-          if (a >= 0) { P[0] = Xs + a; P[1] = q.Y; th = 0; }
-          else if (a >= -R * HP) {
+          if (a >= 0) { P[0] = H + a; P[1] = q.Y; th = 0; }
+          else if (R > 0.5 && a >= -R * HP) {
             const ph = out ? -HP + a / R : HP - a / R;                   // ki: felfelé kanyarodik, be: lentről jön
-            P[0] = Xs + R * Math.cos(ph); P[1] = q.Y + (out ? R : -R) + R * Math.sin(ph);
+            P[0] = H + R * Math.cos(ph); P[1] = q.Y + (out ? R : -R) + R * Math.sin(ph);
             th = out ? ph + HP : ph - HP;
           } else {
             const v = -R * HP - a;                                       // a kanyar után ennyit a függőleges szakaszon
-            P[0] = Xs - R; P[1] = out ? q.Y + R + v : q.Y - R - v;
+            P[0] = H - R; P[1] = out ? q.Y + R + v : q.Y - R - v;
             th = out ? -HP : HP;
           }
           const X = m * P[0], Y = P[1], t = m * th, cs = Math.cos(t), sn = Math.sin(t);
@@ -674,10 +704,10 @@ function makeItem(it, k) {
             pa.array[j * 12 + v * 3] = (X + cx * cs - cy * sn) * k;
             o.base[j * 12 + v * 3 + 1] = (Y + cx * sn + cy * cs) * k;
           });
-          // fény: a patakban sötétebb, a helyére érve felgyullad (csak befelé), majd megnyugszik
           // a patak csak a kanyar alatt ~3 sornyin látszik (lentebb átlátszó): így nem húzódik hosszú szövegoszlop a lenti
           // kép fölé, a szavak a kanyar előtt bukkannak fel
           const vis = THREE.MathUtils.smoothstep(a, -R * HP - it.dl * 3, -R * HP);
+          // fény: a patakban sötétebb, a helyére érve felgyullad (csak befelé), majd megnyugszik
           const pl = 1 - e, al = (0.42 + 0.58 * pl) * vis;
           const flash = out ? 0 : Math.exp(-Math.pow((pl - 0.86) / 0.16, 2)) * (pl > 0.02 ? 1 : 0);
           for (let v = 0; v < 4; v++) { ca.array[j * 16 + v * 4 + 3] = al; ga.array[j * 16 + v * 4 + 3] = flash * 0.55 * vis; }
@@ -689,7 +719,7 @@ function makeItem(it, k) {
     o.settling = () => !!S.pjLiquid && o.p < 0.999;                     // hullámzás: a széthúzott szöveg kockánként frissül
     o.redraw = () => {                                                  // a betű betöltése után újra
       o.layoutWords();
-      if (it.fx) o.setFx(o.gv || 0); else if (it.align) o.setFlow(o.fv === undefined ? -1 : o.fv); else o.setP(o.p);
+      if (it.fx) o.setFx(o.gv || 0); else o.setFlow(o.fv === undefined ? -1 : o.fv);   // (a régi széthúzás, setP, nem használt)
     };
     o.redraw();
     add(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, vertexColors: true }), 0, 1);
@@ -913,8 +943,11 @@ export function updateDrum(dt, s, closing) {
       o.gv = o.gv === undefined ? gt : o.gv + (gt - o.gv) * (1 - Math.exp(-6 * dt));
       if (Math.abs(o.gv - gt) < 0.001) o.gv = gt;
       if (Math.abs(o.gv - (o.gP === undefined ? -1 : o.gP)) > 0.0005) { o.gP = o.gv; o.setFx(o.gv, dt); }
-    } else if (it.spread && it.align && o.setFlow) { // oldalra tett szöveg: a szavak a külső szél mentén folynak be / ki
-      const ft = u < 0 ? -THREE.MathUtils.smoothstep(-u, vh * 0.22, vh * 0.66) : THREE.MathUtils.smoothstep(u, vh * 0.16, vh * 0.5);
+    } else if (it.spread && o.setFlow) {             // a szövegek befolynak (oldalra tettek: a külső szél mentén; középre zártak: középről kettényílva)
+      // a bevezető (ismertető) a lap tetején áll, nem jön alulról: a projekt kinyílásakor magától folyik be (~2,4 s)
+      if (it.intro) o.auto = (o.auto || 0) + (ca > 0.6 && !closing ? dt / 2.4 : 0);
+      const ft = u < 0 ? (it.intro ? -(1 - ease(clamp((o.auto || 0) - 0.12, 0, 1))) : -THREE.MathUtils.smoothstep(-u, vh * 0.22, vh * 0.66))
+        : THREE.MathUtils.smoothstep(u, vh * 0.16, vh * 0.5);
       o.fv = o.fv === undefined ? ft : o.fv + (ft - o.fv) * (1 - Math.exp(-5 * dt));
       if (Math.abs(o.fv - ft) < 0.001) o.fv = ft;
       if (o.fP === undefined || Math.abs(o.fv - o.fP) > 0.0005) { o.fP = o.fv; o.setFlow(o.fv); }
