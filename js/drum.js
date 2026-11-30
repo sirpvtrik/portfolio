@@ -109,6 +109,24 @@ export function drumLayout(o) {
   const Gi = Gt;
   let lastGap = 0;
   const gap = v => { y += v; lastGap = v; };
+  // tagolt szöveg (Patrik: „nem muszáj egy blokkban legyenek”): a \n\n bekezdést választ el, köztük egy üres sor
+  const wrapP = (txt, w) => {
+    measure.font = `400 ${ds}px ${FONT}`;
+    const out = [];
+    (txt || '').split(/\n\s*\n/).forEach((p, i) => { if (i) out.push(''); out.push(...wrap(measure, p.trim(), w)); });
+    return out;
+  };
+  const CWd = vw - 170, sideW = CWd * 0.56, colT = CWd * 0.38;                    // a változatos elrendezés sávja, kép, szöveg-oszlop
+  const imgOf = (g, w) => {
+    const a = (g && g.aspect) || cvW / cvH; let h = w / a;
+    if (h > capH) { h = capH; w = h * a; }
+    return { kind: 'img', w, h, x: 0, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true };
+  };
+  const txtOf = (g, w, align) => {
+    measure.font = `400 ${ds}px ${FONT}`;
+    const ls = wrapP(tr(g.text), w - 8), h = Math.max(1, ls.length) * dl + ds * 0.6;
+    return { kind: 'desc', w, dW: w, h, x: 0, lines: ls, ds, dl, spread: true, align };
+  };
   if (cover) { add({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }, cvH); gap(Gi); }
   // nagy kép (detail.full / detail.after): a borító szélességében; aspect esetén a saját arányában (a borító arányára vágva
   // a széléhez közeli szöveg levágódna, pl. a Kurwa catalog képén); { src, video, loop }: videó (pl. GIF-ből), loop: ismétlődik
@@ -116,10 +134,15 @@ export function drumLayout(o) {
     // szöveg-blokk a képek között ({ text: { hu, en } }): a leíráshoz hasonlóan, széthúzva úszik be, és összeáll
     if (g && g.text) {
       measure.font = `400 ${ds}px ${FONT}`;
-      const ls = wrap(measure, tr(g.text) || '', dW), h = Math.max(1, ls.length) * dl + ds * 0.6;
+      const ls = wrapP(tr(g.text), dW), h = Math.max(1, ls.length) * dl + ds * 0.6;
       // (a szöveg nem ereszkedik rá a képre: Patrik „nem kéne a képre rámenjen”; utána jön)
       const fx = g.fx && g.fx !== 'spread' ? g.fx : null;
       if (!prevText) y += Gt - lastGap;                                            // az előző kép után is Gt a köz
+      if (!mob && (g.align === 'left' || g.align === 'right')) {                  // oldalra igazítva (Patrik: „a szöveg ne mindig középen legyen”)
+        const sd = g.align === 'left' ? -1 : 1, T = txtOf(g, Math.max(dW, CWd * 0.42), g.align);
+        T.x = sd * (CWd / 2 - T.w / 2); T.slide = sd; T.fx = fx;
+        add(T, T.h); prevText = true; return;
+      }
       add({ kind: 'desc', w: sW, dW, h, x: 0, lines: ls, ds, dl, spread: true, fx }, h);
       prevText = true;
       return;
@@ -131,6 +154,26 @@ export function drumLayout(o) {
     if (h > capH) { h = capH; w = a ? h * a : cvW * h / cvH; }
     if (sz === 'left' || sz === 'right') { w *= 0.62; h *= 0.62; x = (sz === 'right' ? 1 : -1) * (cvW - w) / 2; }
     add({ kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true }, h);
+    prevText = false;
+  };
+  // VÁLTOZATOS ELRENDEZÉS (Patrik: kép mellett szöveg, lépcsőzetes képek, oldalról beúszva; „a szöveg ne mindig középen
+  // legyen”): a szélesebb sáv (CWd) két oldalára igazítva; kép 56%, szöveg-oszlop 38%, köztük 6%
+  const row = r => {
+    const [A, B] = r;
+    const L = A && A.text ? txtOf(A, colT, 'left') : imgOf(A, sideW), R = B && B.text ? txtOf(B, colT, 'left') : imgOf(B, sideW);
+    L.x = -CWd / 2 + L.w / 2; R.x = CWd / 2 - R.w / 2; L.slide = -1; R.slide = 1;
+    if (prevText) y += Gi - lastGap;
+    const H = Math.max(L.h, R.h);
+    L.yc = R.yc = y + H / 2; items.push(L, R); y += H;
+    prevText = false;
+  };
+  // lépcsőzetes képpár (Patrik rajza): az első jobbra, a második alatta balra, középen átfedve
+  const stagger = gs => {
+    const A = imgOf(gs[0], sideW), B = imgOf(gs[1], sideW), gs2 = Gr * 0.6;
+    A.x = CWd / 2 - A.w / 2; B.x = -CWd / 2 + B.w / 2; A.slide = 1; B.slide = -1;
+    if (prevText) y += Gi - lastGap;
+    A.yc = y + A.h / 2; B.yc = y + A.h + gs2 + B.h / 2;
+    items.push(A, B); y += A.h + gs2 + B.h;
     prevText = false;
   };
   // két kép egymás mellett (pair: true a elsőn): közös magasság, együtt a borító szélességében, a saját arányukban
@@ -146,7 +189,11 @@ export function drumLayout(o) {
   };
   for (let i = 0; i < full.length; i++) {
     const g = full[i], g2 = full[i + 1];
-    if (!mob && g && g.pair && g2 && !g2.text) { pair(g, g2); i++; } else big(g);
+    if (!mob && g && g.pair && g2 && !g2.text) { pair(g, g2); i++; }
+    else if (g && (g.row || g.stagger)) {
+      if (!mob) { if (g.row) row(g.row); else stagger(g.stagger); }
+      else (g.row || g.stagger).forEach((q, j) => { if (j) gap(prevText ? Gt : Gi); big(q); });   // telefonon egymás alatt, középen
+    } else big(g);
     gap(prevText ? Gt : Gi);
   }
   // a fajta neve a kép alatt, balra igazítva (Patrik: a név a projekt lényege, mindig látsszon; kicsi, 70%-os fehér, a kép
@@ -434,7 +481,7 @@ function makeItem(it, k) {
         const ws = l.split(' ').filter(Boolean), wd = ws.map(w => g.measureText(w).width);
         const sum = wd.reduce((a, b) => a + b, 0), tot = sum + sp * (ws.length - 1);
         const gap = ws.length > 1 ? (W - 2 * pad - sum) / (ws.length - 1) : 0;
-        let xa = (W - tot) / 2, xs = ws.length > 1 ? pad : xa;
+        let xa = it.align === 'left' ? pad : it.align === 'right' ? W - tot - pad : (W - tot) / 2, xs = ws.length > 1 ? pad : xa;   // balra / jobbra zárt is lehet (oldalra tett szöveg)
         const top = i * it.dl;
         ws.forEach((w, j) => {
           words.push({ t: w, xa, xs, w: wd[j], line: i, top: top - ly / 2, bot: top + it.dl + ly / 2, x: NaN, vx: 0, sx: 1, ph: Math.random() * 6.28 });
@@ -873,7 +920,11 @@ export function updateDrum(dt, s, closing) {
         }
       }
       o.holder.rotation.x = rx; o.holder.rotation.y = ry;
-      o.holder.position.set((it.x + sp + fx) * k, fy * k, -u * Math.sin(rx) * k);
+      // beúszás (Patrik: „alulról-oldalról így beúsznának”): az oldalra tett képek és szövegek a saját oldaluk felől
+      // úsznak be, ahogy alulról beérnek; a helyükre a közép alatt ~0,18 képernyőnyire érnek, felfelé egyenesen mennek ki
+      let slx = 0;
+      if (it.slide && !reduced) slx = it.slide * DL.vw * 0.09 * (1 - ease(THREE.MathUtils.smoothstep(u, -vh * 0.85, -vh * 0.18)));
+      o.holder.position.set((it.x + sp + fx + slx) * k, fy * k, -u * Math.sin(rx) * k);
       let a = ca;
       if (it.kind === 'label') {                     // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
