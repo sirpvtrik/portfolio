@@ -864,7 +864,12 @@ export function updateDrum(dt, s, closing) {
     const vis = Math.abs(u) - it.h / 2 < lim && ca > 0.002;
     o.holder.visible = vis;
     if (vis) {
-      placeOnPath(o, u, k, bendB);
+      // beúszás alulról (Patrik: „ne oldalról, hanem lentről ússzanak fel”; előtte a saját oldaluk felől, vízszintesen
+      // csúsztak be): az oldalra tett képek és szövegek a pályán lemaradva, lejjebb jönnek, és gyorsabban, lassulva
+      // érik utol a helyüket (a közép alatt ~0,18 képernyőnyire); felfelé egyenesen mennek ki
+      let ur = u;
+      if (it.slide && !reduced) ur = u - vh * 0.2 * (1 - ease(THREE.MathUtils.smoothstep(u, -vh * 0.9, -vh * 0.18)));
+      placeOnPath(o, ur, k, bendB);
       // a galéria-sor alulról szélesebb közzel jön, középre érve beáll (a név a képével együtt mozdul)
       // (Patrik: gyorsabban zárjanak össze, és legyen sima: a zárás már a közép alatt ~0,2 képernyőnyire befejeződik,
       // ötödfokú lágyítással, és időben is simítva, hogy a görgetés egyenetlensége ne látsszon rajta)
@@ -893,12 +898,12 @@ export function updateDrum(dt, s, closing) {
       // elhúzás iránya és mértéke a kurzor (simított) sebességéből, felülről korlátozva. Görgetés és húzás közben nincs új
       // nyom (Patrik: „húzáskor remeg a kép”: a kép mozgott a kurzor alatt). Álló egérnél nincs elhúzás, a nyom elhalványul.
       if (it.kind === 'img' && o.bias) {
-        const over = hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - u) < it.h / 2 && Math.abs(u) < DL.A + it.h / 2;
+        const over = hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - ur) < it.h / 2 && Math.abs(ur) < DL.A + it.h / 2;
         const still = 1 - clamp(Math.abs(bendV) / (vh * 0.25), 0, 1);
         const B = o.bias, tr = B.tr.value, ts = B.ts.value;
         for (let i = 1; i < 8; i++) ts[i] *= Math.exp(-dt * 2.8);              // a nyom elhalványul
         if (over && still > 0.05) {
-          const tx = clamp((hx - it.x - sp) / it.w + 0.5, 0, 1), ty = clamp((hy - u) / it.h + 0.5, 0, 1);
+          const tx = clamp((hx - it.x - sp) / it.w + 0.5, 0, 1), ty = clamp((hy - ur) / it.h + 0.5, 0, 1);
           if (!o.dr || !o.dr.on) o.dr = { on: true, x: tx, y: ty, vx: 0, vy: 0, t: 0 };
           const D = o.dr, ivx = (tx - D.x) / Math.max(dt, 1e-3), ivy = (ty - D.y) / Math.max(dt, 1e-3), f = 1 - Math.exp(-dt * 14);
           D.vx += (ivx - D.vx) * f; D.vy += (ivy - D.vy) * f; D.x = tx; D.y = ty;
@@ -920,11 +925,7 @@ export function updateDrum(dt, s, closing) {
         }
       }
       o.holder.rotation.x = rx; o.holder.rotation.y = ry;
-      // beúszás (Patrik: „alulról-oldalról így beúsznának”): az oldalra tett képek és szövegek a saját oldaluk felől
-      // úsznak be, ahogy alulról beérnek; a helyükre a közép alatt ~0,18 képernyőnyire érnek, felfelé egyenesen mennek ki
-      let slx = 0;
-      if (it.slide && !reduced) slx = it.slide * DL.vw * 0.09 * (1 - ease(THREE.MathUtils.smoothstep(u, -vh * 0.85, -vh * 0.18)));
-      o.holder.position.set((it.x + sp + fx + slx) * k, fy * k, -u * Math.sin(rx) * k);
+      o.holder.position.set((it.x + sp + fx) * k, fy * k, -u * Math.sin(rx) * k);
       let a = ca;
       if (it.kind === 'label') {                     // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
