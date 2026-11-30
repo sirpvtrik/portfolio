@@ -97,7 +97,7 @@ export const CONTACT = { behance: '', instagram: '', email: '' };
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- Glass beállítások (Figma alapértékek) ---------- */
-export const DEFAULTS = { ang: 24, int: 27, refr: 100, depth: 3, thick: 100, glow: false, rim: 0, disp: 100, frost: 0, splay: 100, spin: reduced ? 10 : 40, react: 42, wlight: 57, wpush: 43, wspeed: reduced ? 12 : 40, surge: 50, wshift: 0, bpmSync: true, wstyle: 2, pjMode: 2, pjTextStill: false, pjLight: false, realGlass: true, pjTint: 11, pjLiquid: true, whug: 40 };   // Patrik beállításai (Másolás)
+export const DEFAULTS = { ang: 24, int: 27, refr: 100, depth: 3, thick: 100, glow: false, rim: 0, disp: 100, frost: 0, splay: 100, spin: reduced ? 10 : 40, react: 42, wlight: 57, wpush: 43, wspeed: reduced ? 12 : 40, surge: 50, wshift: 0, bpmSync: true, wstyle: 2, pjMode: 2, pjTextStill: false, pjLight: false, realGlass: true, pjTint: 11, pjLiquid: true, whug: 40, whugw: 50 };   // Patrik beállításai (Másolás)
 // pjMode: a projekt-aloldal formája (0 = üvegkártyák, 1 = függőleges pill-test csigavonallal, 2 = henger: a vízszintes pill
 // a teljes képernyőre nyúlik, a tartalom vízszintes tengelyű hengeren gördül fel; js/drum.js)
 // realGlass: élethű üveg (teszt, Patrik: fekete előtt műanyagnak hatottak a pillek): éles stúdió-tükröződések Fresnel szerint,
@@ -106,7 +106,8 @@ export const DEFAULTS = { ang: 24, int: 27, refr: 100, depth: 3, thick: 100, glo
 // pjLight: a henger-oldal teljes képernyős pill-testén legyen-e fény (tükröződés, csíkfény); alapból nincs (Patrik tesztje)
 // pjLiquid: teszt a henger-oldalon: a széthúzott szöveg szavai mozgás közben cseppszerűen megnyúlnak, széthúzva hullámzanak (Patrik: „liquiditást nem fix”)
 // whug: körbeölelés (teszt, Folyékony hullám): a projekt-oldalon a szalagok a pill-test keretét követik, a sarkon befordulnak és
-// a felső / alsó él mentén ennyire futnak tovább (0 = ki, a régi szélen futó hullám; 100 = majdnem összeérnek középen)
+// a felső / alsó él mentén ennyire futnak tovább (0 = ki, a régi szélen futó hullám; 100 = majdnem összeérnek középen);
+// whugw: körbeölelve a szalag vastagsága (100 = az első, vastag változat; Patrik: „lehetne vékonyabb”)
 // pjTextStill: teszt a pill-oldalon: a cím és a szöveg nem forog, a test közepén áll (a képek körülötte forognak); alapból ki
 // az aktuális beállítások (a Glass panel írja, mindenki más olvassa)
 export const S = Object.assign({}, DEFAULTS);

@@ -30,6 +30,8 @@ export const waveFS = /* glsl */`
   uniform float uFrameRf; // a test valódi sarokívének sugara (px): a szalag külső széle ezt követi
   uniform float uWrap;    // ennyit futnak tovább a sarkon túl, a felső / alsó él mentén (px)
   uniform float uHug, uHugReach;   // uHugReach: eddig ér be a hullám (képernyő-egységben), a keret-koordináták varrata előtt
+  uniform float uHugW;    // körbeölelve a szalag vastagsága (1 = az első változat; Glass panel „Szalag vastagsága”)
+  uniform float uFade;    // a Folyékony hullám áttűnése (a kivezetésből visszagörgetve a testre tapadó szalagok így jönnek elő)
   varying float vSide;
   // a spektrum 6 sávból, harang-görbékkel összemosva → teljesen sima, nincs lépcső a vonalon
   float specAt(float m) {
@@ -158,7 +160,9 @@ export const waveFS = /* glsl */`
       // beljebb lendült, ott ez vastagabb), a basszus és a hangsávok itt is megduzzasztják
       float th = w * 1.5 + max(c - 0.06, 0.0) * 0.7 + k * 0.012;
       th -= max(th - 0.08, 0.0) * max(th - 0.08, 0.0) / (max(th - 0.08, 0.0) + 0.04);   // lágy korlát (a sarokív sugarán belül)
-      float a1 = env * ra * 0.4 - gap / Hs;
+      th *= uHugW;                                                     // Patrik: „lehetne vékonyabb a szalag a széleken”
+      float a1 = env * ra * 0.4 - gap / Hs + 0.007;                   // pár pixellel beljebb: a fényes külső él az üveg pereme alatt
+                                                                       // fusson, ne lógjon ki a test alól (a kigördülésnél látszott)
       float b1 = env * (th + rb);
       a = mix(a, a1, uHug); b = mix(b, b1, uHug);
     }
@@ -240,11 +244,11 @@ export const waveFS = /* glsl */`
     vec4 back = strand(xe, yy, env, Hs, 1.0, sp, beat, p1, p2, fc.z);
     vec4 front = strand(xe, yy, env, Hs, 0.0, sp, beat, p0, p1, fc.z);
     vec3 sum = back.rgb * (1.0 - front.a * 0.8) + front.rgb;          // az elülső szalag teste eltakarja a hátsót
-    return sum * smoothstep(0.0, mix(0.25, 0.5, uHug), env) * (1.0 - smoothstep(reach - 0.06, reach, xe - shiftH()));   // körbeölelve a végek lágyabban fogynak el
+    return sum * smoothstep(0.0, mix(0.25, 0.5, uHug), env) * (1.0 - smoothstep(mix(reach - 0.06, reach * 0.7, uHug), reach, xe - shiftH()));   // körbeölelve a végek lágyabban fogynak el
   }
   void main() {
     vec2 px = gl_FragCoord.xy;
-    vec3 l = (uStyle > 1.5 ? liquid(px, vSide) * 1.25 : ribbons(px, vSide) * (uStyle < 0.5 ? 0.75 : 1.0)) * uGain;
+    vec3 l = (uStyle > 1.5 ? liquid(px, vSide) * 1.25 * uFade : ribbons(px, vSide) * (uStyle < 0.5 ? 0.75 : 1.0)) * uGain;
     float yt = 1.0 - gl_FragCoord.y / uRes.y;                         // 0 fent, 1 lent
     // felvillanás kattintáskor: a lefelé futó színhatár előtt fényes sáv, közben az egész kicsit felragyog, majd lecseng
     float f = uColFront;
