@@ -266,8 +266,8 @@ canvas.addEventListener('pointerdown', e => {
   pointerIn = !!ray.intersectObjects(hitTargets, false)[0];
 });
 
-/* ---------- Kiválasztás: a többi pill leesik, a kiválasztott összehúzódik; vissza: felülről beesnek ----------
-   mode: 'tower' (alap) → 'leaving' (esnek) → 'away' (nem látszanak, nem rajzoljuk) → 'returning' (beesnek) → 'tower' */
+/* ---------- Kiválasztás: a többi pill hátrahúzódik a sötétbe, a kiválasztott összehúzódik; vissza: felülről beesnek ----------
+   mode: 'tower' (alap) → 'leaving' (hátrahúzódnak) → 'away' (nem látszanak, nem rajzoljuk) → 'returning' (beesnek) → 'tower' */
 export let mode = 'tower';
 let selected = -1, modeT = 0, onSelectFn = null;
 export function onSelect(fn) { onSelectFn = fn; }
@@ -275,10 +275,17 @@ export const selectedIndex = () => selected;
 function selectPill(i) {
   mode = 'leaving'; selected = i; modeT = 0;
   scrollVel = 0; dragging = false; pointerIn = false;
+  // A többi pill nem esik le (Patrik: „furcsálom, hogy megnyitáskor leesnek a pillek, majd ha legörgetek, megint
+  // leesnek”): visszahúzódik a sötétbe: a kiválasztottól szétnyílik, hátrébb süllyed és összemegy, mintha a kinyíló pill
+  // elnyomná őket; csak egyszer esnek, a lap végén, a halomba (heap.js). Előtte: kis felugrás, majd zuhanás lefelé és hátra.
+  const LOOP = N * SP, YMAX = LOOP / 2, wrapY = y => ((y + YMAX) % LOOP + LOOP) % LOOP - YMAX;
+  const yi = wrapY(pills[i].baseY + scrollPos);
   pills.forEach((pl, j) => {
-    pl.dvy = j === i ? 0 : 1.6 + Math.random() * 1.2;          // kis felugrás, aztán zuhanás
-    pl.dvrz = j === i ? 0 : (Math.random() - 0.5) * 3;
-    pl.delay = j === i ? 0 : Math.abs(j - i) * 0.05 + Math.random() * 0.05;   // a szomszédok esnek először
+    const dd = (wrapY(pl.baseY + scrollPos) - yi) / SP, nb = Math.abs(dd);   // pill-távolság a kiválasztottól (fent +, lent −)
+    pl.dvy = 0; pl.dvrz = 0;
+    pl.sp = j === i ? 0 : Math.sign(dd) * (0.5 + nb * 0.18);   // ennyivel nyílik szét a kiválasztottól (fel / le)
+    pl.rz0 = j === i ? 0 : (Math.random() - 0.5) * 0.35;
+    pl.delay = j === i ? 0 : nb * 0.035;                       // a szomszédok indulnak először
   });
   if (onSelectFn) onSelectFn(i);
 }
@@ -304,10 +311,10 @@ function updateDrop(dt) {
       if (j === selected) {                                       // a kiválasztott finoman felúszik és eltűnik
         pl.dy = damp(pl.dy, 0.6, 3, dt); pl.ds = damp(pl.ds, 0, 4.5, dt);
         if (pl.ds > 0.01) busy = true;
-      } else {
-        pl.dvy -= 26 * dt; pl.dy += pl.dvy * dt; pl.drz += pl.dvrz * dt;
-        pl.dz = damp(pl.dz, -7, 3.5, dt);                         // hátrafelé is esnek → a megjelenő kártyák mögött tűnnek el
-        if (pl.dy > -(visH + 3)) busy = true;
+      } else {                                                    // visszahúzódik a sötétbe: szétnyílik, hátrébb süllyed, összemegy
+        pl.dy = damp(pl.dy, pl.sp || 0, 3.2, dt); pl.drz = damp(pl.drz, pl.rz0 || 0, 3, dt);
+        pl.dz = damp(pl.dz, -12, 2.6, dt); pl.ds = damp(pl.ds, 0, 2.4, dt);
+        if (pl.ds > 0.02) busy = true;
       }
     } else {                                                      // returning: rugó → kis túllendülés, folyékony leérkezés
       const k = 70, d = 11;
