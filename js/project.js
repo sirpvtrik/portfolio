@@ -440,6 +440,7 @@ function open(i, ct = null) {
 function close() {
   if (!isOpen || closing) return;
   closing = true;
+  switchTo = -1; heapKeep(-1);                       // ha épp a halomból választott projekt nyílt volna, az elmarad
   document.body.classList.add('project-closing');   // a Vissza gomb (és az üvege, js/backglass.js) elhalványul
   const isDrum = !!(L && L.drum);
   if (isDrum) drumClose();                           // henger: a test visszacsukódik a pill helyére (js/drum.js)
