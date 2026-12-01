@@ -11,7 +11,7 @@
 import { PW, PH, S, reduced } from './config.js';
 import { onLayer, LAYER_BG, LAYER_GLASS, U, camera, renderer } from './scene.js';
 import { cursorHead } from './cursor.js';
-import { setWaveFrame } from './waves.js';
+import { setWaveFrame, setWaveBoost } from './waves.js';
 import { tr } from './lang.js';
 import { glassVS, glassFS, glassBackFS } from './shaders/glass.js';
 import { pillImageVS, pillImageFS } from './shaders/pillimage.js';
@@ -334,7 +334,7 @@ export function drumLayout(o) {
     const mode = g.fit === 'contain' ? 'contain' : fr >= (g.fit === 'cover' ? 0.5 : 0.64) ? 'cover' : 'pan';
     const it = { kind: 'img', w, h, x: 0, src: srcOf(g), radius, big: true, imm: true, nat: a, mode, pad, pin: pins.length };
     add(it, h);
-    pins.push({ at: it.yc, len: vh * (mode === 'pan' ? 1.1 : mob ? 0.45 : 0.7), kind: 'imm' });
+    pins.push({ at: it.yc, len: reduced ? 0 : vh * (mode === 'pan' ? 1.1 : mob ? 0.45 : 0.7), kind: 'imm' });   // mozgáscsökkentésnél nem nő meg, nem is tart ki
     edges(-w / 2, w / 2); prevText = false;
   };
   // NÉVSZALAG ({ marquee: true } → a galéria fajtanevei, vagy { marquee: ['…', …] }): nagy, nagybetűs Nohemi Bold szalag a
@@ -702,6 +702,8 @@ let outroT = 0;
 let floatT = 0;                                   // a lebegés ideje
 export const drumOutroReady = () => outroT > 0.35;                              // Vissza: összecsukódás
 export const drumDebug = () => DL;                                                // (hibakereséshez: az aktuális elrendezés)
+// a görgetés (s) egy vízszintes képsor rögzítésében jár-e (ott oldalirányú húzás is viheti a képeket)
+export const drumInStrip = s => !!(DL && DL.pins && DL.pins.some(pn => pn.kind === 'strip' && pn.len > 0 && s > pn.sAt - DL.pZ * 0.5 && s < pn.sAt + pn.len + DL.pZ * 0.5));
 
 function texFromCanvas(cv) {
   const tex = new THREE.CanvasTexture(cv);
@@ -1353,6 +1355,7 @@ export function updateDrum(dt, s, closing, sRaw = s) {
       immE = Math.max(immE, pn.e);
     }
   });
+  setWaveBoost(1 + 0.45 * immE);                     // belemerüléskor a hullám a kép körül fénykeretként felerősödik
   items.forEach(o => {
     const it = o.it;
     const u = s - it.yc;
@@ -1561,5 +1564,5 @@ export function disposeDrum() {
   });
   if (body) { body.geo.dispose(); body.mat.dispose(); body.bmat.dispose(); if (body.tint) { body.tint.mesh.geometry.dispose(); body.tint.mat.dispose(); } }
   items = []; body = null; DL = null; group = null;
-  setWaveFrame(null);
+  setWaveFrame(null); setWaveBoost(1);
 }

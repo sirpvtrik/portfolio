@@ -13,7 +13,7 @@ export const WU = { uTime: { value: 0 }, uAmp: { value: 0 }, uPush: { value: 0 }
   // egérfény (js/cursor.js állítja): a nyom pontjai pixelben, a mozgás energiája és a kurzor kis fénye
   uCur: { value: [0, 1, 2, 3, 4, 5].map(() => new THREE.Vector2(-9999, -9999)) }, uCurE: { value: 0 }, uCurB: { value: 0 }, uCurV: { value: new THREE.Vector2() },
   // körbeölelés (teszt): a szalagok a projekt-test keretét követik (setWaveFrame); 0 → a régi, szélen futó hullám
-  uFrame: { value: new THREE.Vector4(0, 0, 1, 1) }, uFrameR: { value: 0 }, uFrameRf: { value: 0 }, uWrap: { value: 0 }, uHug: { value: 0 }, uHugReach: { value: 0.4 }, uHugW: { value: 0.5 } };
+  uFrame: { value: new THREE.Vector4(0, 0, 1, 1) }, uFrameR: { value: 0 }, uFrameRf: { value: 0 }, uWrap: { value: 0 }, uHug: { value: 0 }, uHugReach: { value: 0.4 }, uHugW: { value: 0.5 }, uBoost: { value: 1 } };
 const waveMat = new THREE.ShaderMaterial({
   uniforms: WU, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
   extensions: { derivatives: true }, side: THREE.DoubleSide,
@@ -59,6 +59,8 @@ export function updateWaves(dt) {
 // lóg ki a test alól. Kipróbáltuk és elvetettük: a görgetéssel arányos, lassú kisimulás a helyén (Patrik: „az alja még mindig
 // kilóg és be van húzva, miközben már nincs is ott a pill … lassan történik”), és egy második hullám alulról.
 let hugT = 0, hugV = 0, frame = null;
+// belemerüléskor (js/drum.js) a kép körül a hullám felerősödik, mint egy fénykeret (1 = alap)
+export function setWaveBoost(v) { WU.uBoost.value = v; }
 export function setWaveFrame(f, amount = 1) {
   frame = f; hugT = f ? amount : 0;
 }

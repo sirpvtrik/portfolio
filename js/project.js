@@ -17,7 +17,7 @@ import { setWavesCentered, setWaveColor } from './waves.js';
 import { damp } from './util.js';
 import { setupHeap, resetHeap, updateHeap, heapPointer, preloadHeap, heapSettled, onHeapPick, heapKeep } from './heap.js';
 import { openContact } from './contact.js';
-import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut } from './drum.js';
+import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut, drumInStrip } from './drum.js';
 import { tr, onLang } from './lang.js';
 
 const root = document.getElementById('project');
@@ -45,7 +45,7 @@ const geoKey = () => S.depth + '/' + S.thick + '/' + S.pjMode;   // Depth, Vasta
 let D = DETAIL_TEST, cur = -1;                   // a nyitott projekt tartalma (a projekt saját detail-je a DETAIL_TEST fölött) és sorszáma
 let pillImg = null;                               // a kiválasztott pill projektképe (anyag + kinyílás): a henger-test halványan megtartja
 let pp = null, morphT = 99, pillStart = null;    // a megnyúlt pill (teszt) és a kiinduló helyzete (a toronybeli pill)
-let s = 0, vel = 0, dragging = false, dragY = 0, dragT = 0, openT = 0, lift = 1.4;
+let s = 0, vel = 0, dragging = false, dragY = 0, dragX = 0, dragT = 0, openT = 0, lift = 1.4;
 let lastInput = 0;
 let tgt = 0;                                      // henger: a görgetés célja; a lap lágyan követi (folyamatos, „smooth” görgetés)
 
@@ -494,11 +494,14 @@ input.addEventListener('wheel', e => {
 input.addEventListener('pointerdown', e => {
   try { input.setPointerCapture(e.pointerId); } catch (_) {}
   if (heapPointer('down', e)) { vel = 0; return; }            // pillre esett: azt húzzuk, nem a lapot
-  dragging = true; dragY = e.clientY; dragT = performance.now(); vel = 0; tgt = s;
+  dragging = true; dragY = e.clientY; dragX = e.clientX; dragT = performance.now(); vel = 0; tgt = s;
 });
 input.addEventListener('pointermove', e => {
   if (heapPointer('move', e) || !dragging) return;
-  const dy = e.clientY - dragY; dragY = e.clientY;
+  let dy = e.clientY - dragY; dragY = e.clientY;
+  // a vízszintes képsorban oldalra húzva is mennek a képek (balra húzva előre), mintha a sort fognánk meg
+  const dx = e.clientX - dragX; dragX = e.clientX;
+  if (L && L.drum && drumInStrip(s) && Math.abs(dx) > Math.abs(dy)) dy = dx;
   const now = performance.now(), dts = Math.max(8, now - dragT) / 1000; dragT = now;
   s -= dy; vel = clamp(vel * 0.5 + (-dy / dts) * 0.5, -7000, 7000);
   lastInput = now;

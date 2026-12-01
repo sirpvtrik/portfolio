@@ -14,6 +14,7 @@ export const waveVS = /* glsl */`
 export const waveFS = /* glsl */`
   precision highp float;
   uniform float uTime, uAmp, uPush, uReact, uBeat, uGain, uFlowY, uStyle, uShift, uColFront, uRise, uFlash;
+  uniform float uBoost;   // pillanatnyi kiemelés (a projekt-oldalon a belemerüléskor a kép körül felerősödik: fénykeret)
   uniform float uFront;   // hero után: e fölött (képernyőmagasság-arány, lentről mérve) látszanak a szalagok; a front fentről lefelé halad
   uniform vec2 uCur[6];      // az egérfény nyomának pontjai (pixel, alulról)
   uniform float uCurE, uCurB; // a mozgás energiája (0 → 1) és a kurzor kis fénye (0 → 1)
@@ -249,7 +250,7 @@ export const waveFS = /* glsl */`
   }
   void main() {
     vec2 px = gl_FragCoord.xy;
-    vec3 l = (uStyle > 1.5 ? liquid(px, vSide) * 1.25 : ribbons(px, vSide) * (uStyle < 0.5 ? 0.75 : 1.0)) * uGain;
+    vec3 l = (uStyle > 1.5 ? liquid(px, vSide) * 1.25 : ribbons(px, vSide) * (uStyle < 0.5 ? 0.75 : 1.0)) * uGain * uBoost;
     float yt = 1.0 - gl_FragCoord.y / uRes.y;                         // 0 fent, 1 lent
     // felvillanás kattintáskor: a lefelé futó színhatár előtt fényes sáv, közben az egész kicsit felragyog, majd lecseng
     float f = uColFront;
