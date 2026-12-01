@@ -120,6 +120,41 @@ export function drumLayout(o) {
   // { at: a rögzített elem közepe (lap-pixel), len: a rögzítés hossza (görgetés-pixel), kind }
   const pins = [];
   const items = [];
+  // FÓKUSZ-ELRENDEZÉS (Patrik referenciája: nagy közök, változó képméretek; „mikor közeledünk felé, akkor nagyobbodik …
+  // kicsik a szövegek, és így jobban látszódnának … egyszerre csak egy nagy dolog van”): a nagy képek (borító, full / after)
+  // nyugalomban kisebbek, változó méretben, felváltva balra / jobbra / középre igazítva; ahogy a képernyő közepéhez érnek,
+  // megnőnek a megszokott nagy méretre és középre csúsznak, továbbhaladva visszakicsinyednek. A közöket úgy számoljuk, hogy a
+  // menet közben sem érnek egymásba, és lent már látszik a következő (kicsiben). it.foc: { wr, hr, xr } a nyugalmi méret és hely
+  const FOC = mob ? [{ w: 0.7, s: -1 }, { w: 0.6, s: 1 }, { w: 0.76, s: -0.4 }, { w: 0.62, s: 1 }]
+    : [{ w: 0.5, s: -1 }, { w: 0.34, s: 1 }, { w: 0.42, s: -0.32 }, { w: 0.3, s: 1 }, { w: 0.4, s: -1 }, { w: 0.46, s: 0.42 }];
+  const Wfc = mob ? vw - 72 : vw - 170;
+  let focN = 0, lastFoc = null, lastFocIdx = -2;
+  const eF = u => { const t = clamp((Math.abs(u) - vh * 0.04) / (vh * 0.38), 0, 1), g = 1 - t * t * (3 - 2 * t); return g * g * (3 - 2 * g); };
+  const focOf = it => {
+    const P = FOC[focN++ % FOC.length];
+    const wr = Math.min(it.w, P.w * Wfc), hr = wr * it.h / it.w;
+    it.foc = { wr, hr, xr: P.s * (Wfc / 2 - wr / 2) };
+    return it;
+  };
+  // két egymást követő fókusz-kép középpontjainak távolsága: a legkisebb, amelynél az átmenet minden pontján marad köztük hely
+  const focD = (A, B) => {
+    const gmin = mob ? 22 : Math.max(28, vh * 0.05), hh = (it, u) => lerp(it.foc.hr, it.h, eF(u)) / 2;
+    let D = (A.foc.hr + B.foc.hr) / 2 + gmin;
+    for (let n = 0; n < 600; n++) {
+      let ok = true;
+      for (let q = 0; q <= 24 && ok; q++) { const ua = D * q / 24, ub = ua - D; if (ua - hh(A, ua) - (ub + hh(B, ub)) < gmin) ok = false; }
+      if (ok) break;
+      D += 6;
+    }
+    return D;
+  };
+  // fókusz-kép hozzáadása: ha közvetlenül egy másik fókusz-kép után jön, a távolságot a focD adja (a köz elmarad)
+  const addFoc = it => {
+    focOf(it);
+    if (lastFoc && lastFocIdx === items.length - 1) { it.yc = lastFoc.yc + focD(lastFoc, it); items.push(it); y = it.yc + it.h / 2; }
+    else add(it, it.h);
+    lastFoc = it; lastFocIdx = items.length - 1;
+  };
   // a leírás kezdetben a képernyő alján (széthúzva), felfelé jövet áll össze
   const sW = mob ? vw - 84 : Math.max(dW + 24, vw - 160);                      // a szélén ne érjen bele az üveg lencséjébe
   // (a hosszabb ismertető feljebb kerül, hogy nyitáskor ne lógjon a képernyő aljára, de a cím alatt maradjon)
@@ -206,7 +241,7 @@ export function drumLayout(o) {
     y = top + tot + G;
   };
   if (!mob && chapters.length) sheet();
-  if (cover) { add({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }, cvH); edges(-cvW / 2, cvW / 2); gap(Gi); }
+  if (cover) { addFoc({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }); edges(-cvW / 2, cvW / 2); gap(Gi); }
   // MAGAZIN-FEJEZETEK (detail.chapters / chaptersAfter: { layout, head, text, media }): szám, nagy címsor, rövid szöveg és
   // a képek a rácson, fejezetenként más elrendezésben:
   //  'L' szöveg balra (4 hasáb), kép jobbra (7)    'R' kép balra (7), szöveg jobbra (4)
@@ -295,7 +330,8 @@ export function drumLayout(o) {
     let w = cvW, h = a ? cvW / a : cvH, x = 0;
     if (h > capH) { h = capH; w = a ? h * a : cvW * h / cvH; }
     if (sz === 'left' || sz === 'right') { w *= 0.62; h *= 0.62; x = (sz === 'right' ? 1 : -1) * (cvW - w) / 2; }
-    add({ kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true }, h);
+    const bi = { kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true };
+    if (!sz) addFoc(bi); else add(bi, h);
     edges(x - w / 2, x + w / 2);
     prevText = false;
   };
@@ -441,7 +477,7 @@ export function drumLayout(o) {
     // (a középső elem x-e kerekítés miatt nem pontosan 0: ott nincs széthúzás, különben osztáskor óriási érték jött ki,
     // és rácsúszott a szomszédjára; Patrik képernyőképe)
     const sx = asp && !mob ? (Math.abs(x) > iw * 0.25 ? Math.max(0, (edgeW / 2 - iw / 2) / Math.abs(x) - 1) : 0) : spreadK;
-    const img = { kind: 'img', w: iw, h: chR, x, sx, src: srcOf(g), video: g && g.video, radius: asp && g.round ? iw * g.round : radius, yc,
+    const img = { kind: 'img', w: iw, h: chR, x, sx, src: srcOf(g), video: g && g.video, radius: asp && g.round ? iw * g.round : radius, yc, col, ncol: inRow,
       delay: mob ? 0 : (g && g.delay) || 0 };
     items.push(img);
     if (g && g.name) {
@@ -1434,7 +1470,14 @@ export function updateDrum(dt, s, closing, sRaw = s) {
     if (it.strip !== undefined) { const pn = DL.pins[it.strip]; X = it.tx - pn.h; Bh = pn.bh || 0; }
     else if (it.kind === 'mq') { const L = it.loopL, m = s * 0.6 + (reduced ? 0 : floatT * 26); X = ((it.tx - m + L / 2) % L + L) % L - L / 2; }
     // belemerülés: a kép középre érve megnő a test belsejéig (a hullám sávja szabadon marad), a függőleges ív kisimul
-    let iw = it.w, ih = it.h, scI = null, flI = 0, eI = 0;
+    let iw = it.w, ih = it.h, scI = null, flI = 0, eI = 0, xNow = it.x, focA = 1;
+    // fókusz-elrendezés (drumLayout): nyugalomban kisebb, oldalt; a képernyő közepéhez érve megnő és középre csúszik;
+    // a kicsi kép halványabb (mint a referencián: sötétből világosodik ki)
+    if (it.foc) {
+      const F = it.foc, t = clamp((Math.abs(u) - vh * 0.04) / (vh * 0.38), 0, 1), g = 1 - t * t * (3 - 2 * t), e = reduced ? 1 : ease(g);
+      iw = lerp(F.wr, it.w, e); ih = lerp(F.hr, it.h, e); xNow = lerp(F.xr, it.x, e);
+      scI = [iw / it.w, ih / it.h]; focA = 0.45 + 0.55 * e;
+    }
     if (it.imm) {
       const pn = DL.pins[it.pin]; eI = pn.e || 0;
       if (eI > 0) {
@@ -1463,6 +1506,14 @@ export function updateDrum(dt, s, closing, sRaw = s) {
       // érik utol a helyüket (a közép alatt ~0,18 képernyőnyire); felfelé egyenesen mennek ki
       let ur = u;
       if (it.slide && (it.kind === 'img' || !TEXT_FLOW) && !reduced) ur = u - vh * 0.2 * (1 - ease(THREE.MathUtils.smoothstep(u, -vh * 0.9, -vh * 0.18)));
+      // galéria (Patrik: „szépen fokozatosan felúsznak, de egy csoportban lennének”): a sor képei balról jobbra egymás után,
+      // kicsit lemaradva úsznak fel, és a közép alatt beállnak egy sorba; közeledve sötétből világosodnak ki
+      const gi = it.col !== undefined ? it : (it.of && it.of.col !== undefined ? it.of : null);
+      if (gi) {
+        const ui = s - gi.yc;
+        if (gi.ncol > 1 && !reduced) ur = u - vh * 0.16 * (gi.col / (gi.ncol - 1)) * (1 - ease(THREE.MathUtils.smoothstep(ui, -vh * 0.95, -vh * 0.16)));
+        focA = 0.45 + 0.55 * THREE.MathUtils.smoothstep(ui, -vh * 0.62, -vh * 0.1);
+      }
       placeOnPath(o, ur, k, it.kind === 'title' || it.kind === 'desc' ? bendT : bendB, X, scI, flI, Bh);
       // a galéria-sor alulról szélesebb közzel jön, középre érve beáll (a név a képével együtt mozdul)
       // (Patrik: gyorsabban zárjanak össze, és legyen sima: a zárás már a közép alatt ~0,2 képernyőnyire befejeződik,
@@ -1502,7 +1553,7 @@ export function updateDrum(dt, s, closing, sRaw = s) {
         o.bias.px.value.set(zm, dy);
       }
       if (it.kind === 'img' && o.bias) {
-        const cx0 = X !== null ? X : it.x + sp;
+        const cx0 = X !== null ? X : xNow + sp;
         const over = hov && !closing && Math.abs(hx - cx0) < iw / 2 && Math.abs(hy - ur) < ih / 2 && Math.abs(ur) < DL.A + ih / 2;
         const still = 1 - clamp(Math.abs(bendV) / (vh * 0.25), 0, 1);
         const B = o.bias, tr = B.tr.value, ts = B.ts.value;
@@ -1537,14 +1588,15 @@ export function updateDrum(dt, s, closing, sRaw = s) {
         rx -= o.tlX; ry += o.tlY;
       } else if (o.tlX || o.tlY) { o.tlX *= Math.exp(-dt * 4); o.tlY *= Math.exp(-dt * 4); rx -= o.tlX; ry += o.tlY; }
       o.holder.rotation.x = rx; o.holder.rotation.y = ry;
-      o.holder.position.set(((X !== null ? 0 : it.x + sp) + fx) * k, fy * k, -u * Math.sin(rx) * k);
-      // belemerüléskor a többi tartalom elhalványul (csak a kép és körülötte a hullám marad)
-      let a = ca * (it.imm ? 1 : 1 - immE);
+      o.holder.position.set(((X !== null ? 0 : xNow + sp) + fx) * k, fy * k, -u * Math.sin(rx) * k);
+      // belemerüléskor a többi tartalom elhalványul (csak a kép és körülötte a hullám marad); a fókusz-képek és a galéria
+      // kicsiben / érkezőben halványabbak
+      let a = ca * (it.imm ? 1 : 1 - immE) * focA;
       if (it.kind === 'label') {                     // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
         const over = hov && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
         o.hv = (o.hv || 0) + ((over ? 1 : 0) - (o.hv || 0)) * Math.min(1, dt * 9);
-        a = ca * (0.7 + 0.3 * o.hv) * (1 - immE);
+        a = ca * (0.7 + 0.3 * o.hv) * (1 - immE) * focA;
       }
       o.mats.forEach(m => { m.opacity = a; });
     }
