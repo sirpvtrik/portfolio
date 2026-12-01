@@ -88,6 +88,15 @@ function flo(F, v, dt, L, w, M) {
   }
   return F;
 }
+// Fókusz-görbe (a nagy képek mérete a helyükből): lentről hosszan, fokozatosan nő (már a képernyő alja alatt elkezdi,
+// ~0,85 képernyőnyi úton), a közép fölött rövidebb úton fogy. Patrik: „nagyon erősen érkeznek be … lentről szépen lassan
+// felúszik, majd ahogy gördül tovább, megy lentébb a mérete, és alul pedig már jön a következő kép, ami szépen lassan jön,
+// növekszik”; előtte a közép körüli ~0,4 képernyőnyin, kettős lágyítással nőtt meg (közben oldalról középre csúszott és
+// kivilágosodott), ettől hatott hirtelennek. u: a kép helye a képernyő közepéhez (px; negatív = lent)
+function focE(u, vh) {
+  const t = u < 0 ? clamp((-u - vh * 0.06) / (vh * 0.79), 0, 1) : clamp((u - vh * 0.06) / (vh * 0.44), 0, 1);
+  return 1 - t * t * (3 - 2 * t);
+}
 const hash1 = x => { const t = Math.sin(x * 12.9898 + 4.1) * 43758.5453; return (t - Math.floor(t)) * 2 - 1; };
 
 /* ---------- Elrendezés (px; y: lefelé, a tartalom tetejétől; yc: az elem közepe, s = yc-nél áll a képernyő közepén) ---------- */
@@ -144,7 +153,7 @@ export function drumLayout(o) {
     : [{ w: 0.5, s: -1 }, { w: 0.34, s: 1 }, { w: 0.42, s: -0.32 }, { w: 0.3, s: 1 }, { w: 0.4, s: -1 }, { w: 0.46, s: 0.42 }];
   const Wfc = mob ? vw - 72 : vw - 170;
   let focN = 0, lastFoc = null, lastFocIdx = -2;
-  const eF = u => { const t = clamp((Math.abs(u) - vh * 0.04) / (vh * 0.38), 0, 1), g = 1 - t * t * (3 - 2 * t); return g * g * (3 - 2 * g); };
+  const eF = u => focE(u, vh);
   const focOf = it => {
     const P = FOC[focN++ % FOC.length];
     const wr = Math.min(it.w, P.w * Wfc), hr = wr * it.h / it.w;
@@ -1517,9 +1526,14 @@ export function updateDrum(dt, s, closing, sRaw = s) {
     // fókusz-elrendezés (drumLayout): nyugalomban kisebb, oldalt; a képernyő közepéhez érve megnő és középre csúszik;
     // a kicsi kép halványabb (mint a referencián: sötétből világosodik ki)
     if (it.foc) {
-      const F = it.foc, t = clamp((Math.abs(uD) - vh * 0.04) / (vh * 0.38), 0, 1), g = 1 - t * t * (3 - 2 * t), e = reduced ? 1 : ease(g);
+      const F = it.foc, e = reduced ? 1 : focE(uD, vh);
       iw = lerp(F.wr, it.w, e); ih = lerp(F.hr, it.h, e); xNow = lerp(F.xr, it.x, e);
       scI = [iw / it.w, ih / it.h]; focA = 0.45 + 0.55 * e;
+    } else if (it.strip !== undefined && !reduced) {
+      // a vízszintes képsor is így érkezik: lentről kisebben (62%), halványabban, és ahogy a közepére ér, fokozatosan megnő
+      // (a sor a képernyő közepe felé húzódik össze, így a közök is arányosan kisebbek); a rögzítésben teljes méretű
+      const e = focE(uD, vh), sS = lerp(0.62, 1, e);
+      iw = it.w * sS; ih = it.h * sS; scI = [sS, sS]; X *= sS; focA = 0.45 + 0.55 * e;
     }
     if (it.imm) {
       const pn = DL.pins[it.pin]; eI = pn.e || 0;
@@ -1557,10 +1571,10 @@ export function updateDrum(dt, s, closing, sRaw = s) {
         if (gi.ncol > 1 && !reduced) ur = uD - vh * 0.16 * (gi.col / (gi.ncol - 1)) * (1 - ease(THREE.MathUtils.smoothstep(ui, -vh * 0.95, -vh * 0.16)));
         focA = 0.45 + 0.55 * THREE.MathUtils.smoothstep(ui, -vh * 0.62, -vh * 0.1);
       }
-      // folyékony nyúlás: gyors mozgásnál a kép a mozgás irányában legfeljebb ~4%-kal megnyúlik (mint egy csepp), keresztben
+      // folyékony nyúlás: gyors mozgásnál a kép a mozgás irányában legfeljebb ~2,5%-kal megnyúlik (mint egy csepp), keresztben
       // kicsit keskenyebb; a neve ennyivel lejjebb kerül (flS), hogy ne fusson rá
       if (it.kind === 'img' && FLOATY && !reduced && !eI) {
-        const sv = X !== null ? flX : flV, st = 0.04 * Math.tanh(Math.abs(sv) / (vh * 2.6));
+        const sv = X !== null ? flX : flV, st = 0.025 * Math.tanh(Math.abs(sv) / (vh * 2.6));   // (előtte 4%: az érkezést erőszakossá tette)
         if (st > 1e-4) {
           const a0 = scI ? scI[0] : 1, b0 = scI ? scI[1] : 1;
           scI = X !== null ? [a0 * (1 + st), b0 * (1 - 0.35 * st)] : [a0 * (1 - 0.35 * st), b0 * (1 + st)];
