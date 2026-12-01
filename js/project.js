@@ -579,8 +579,11 @@ export function updateProject(dt) {
   // henger: előbb a tartalom (a nagy szöveg összeáll), a pillek csak utána hullanak le, és ha megnyugodtak, jön a gomb
   // (a rögzítéseknél — vízszintes képsor, belemerülés — a lap megáll, a görgetés ott mást mozgat: p a lap helye)
   if (L.drum) {
+    // a halomból választott projekt: az elhalványulás után nyílik, és ugyanebben a kockában már frissül is (előtte itt
+    // visszatértünk, és egy kockára az új test és a borító a kiinduló helyén, a képernyő közepén, teljes fényerővel
+    // rajzolódott ki; Patrik: „középen valami világos bevillan”)
+    if (switchTo >= 0 && (switchT += dt) > 0.32) doSwitch();
     const p = L.drum.pageOf(s), sw = switchTo >= 0;
-    if (sw && (switchT += dt) > 0.32) { doSwitch(); return; }      // a halomból választott projekt: az elhalványulás után nyílik
     updateDrum(dt, p, closing, s); updateHeap(dt, p, isOpen && !closing && !sw, drumOutroReady()); placeTouch(p);
     if (sw) touchBtn.classList.remove('on');
     return;

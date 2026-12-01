@@ -728,6 +728,7 @@ function makeItem(it, k) {
   const xs = it.flat ? 1 : (it.kind === 'img' || it.kind === 'title' ? 16 : it.kind === 'mq' ? 14 : 4);
   const geo = new THREE.PlaneGeometry(it.w * k, it.h * k, xs, it.flat ? 1 : Math.max(24, Math.min(96, Math.round(it.h / 10))));
   const o = { it, geo, base: geo.attributes.position.array.slice(), holder: new THREE.Group(), lastU: NaN, mats: [], texs: [], played: false };
+  o.holder.visible = false;                         // az első frissítés mutatja meg (lásd buildDrum)
   group.add(o.holder);
   // a kép frostja (a ráereszkedő szöveg alatt: mip-eltolás, elmosás sugara)
   o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() }, tr: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
@@ -1128,7 +1129,9 @@ export function buildDrum(grp, layout, k, opts) {
     uLensW: { value: 0.62 }, uFace: { value: 1 }, uSpecK: { value: 1 }, uEdge: { value: 0 }, uEdgeW: { value: 0.1 } }) });
   const bmat = new THREE.ShaderMaterial({ vertexShader: glassVS, fragmentShader: glassBackFS, extensions: { derivatives: true }, uniforms: Object.assign({}, U, { uBackK: { value: 1 } }),
     side: THREE.BackSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-  const holder = new THREE.Group(); group.add(holder);
+  // rejtve indul (a test, a színe és a tartalom is): az első kockánkénti frissítés teszi a helyére és mutatja meg; különben ha
+  // előtte rajzolás jön (halomból váltás, nyelvváltás), egy kockára a képernyő közepén, teljes fényerővel villant fel
+  const holder = new THREE.Group(); holder.visible = false; group.add(holder);
   const glass = onLayer(new THREE.Mesh(geo, mat), LAYER_GLASS), back = onLayer(new THREE.Mesh(geo, bmat), LAYER_BG);
   glass.frustumCulled = back.frustumCulled = false; back.renderOrder = 3;
   holder.add(glass, back);
@@ -1155,7 +1158,7 @@ export function buildDrum(grp, layout, k, opts) {
     gl_FragColor = vec4(col, mask * uAlpha * clamp(0.5 - csd, 0.0, 1.0));   // átlátszóság (nem sötétítés): mögötte a hullámok látszanak`);
     const tm = new THREE.ShaderMaterial({ vertexShader: pillImageVS, fragmentShader: fs, uniforms: un, transparent: true, depthWrite: false });
     const mesh = onLayer(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), tm), LAYER_BG);
-    mesh.frustumCulled = false; mesh.renderOrder = 0;
+    mesh.frustumCulled = false; mesh.renderOrder = 0; mesh.visible = false;
     group.add(mesh);
     // új nyitás: onnan folytatja, ahol a hover tartott. Ha a pill nem mutatta a képét (érintésnél nincs hover, vagy nem volt
     // rajta a kurzor), a kép középről nyílt volna ki teljes fényerővel, és felvillant a test közepén (Patrik: „megnyitásuk
