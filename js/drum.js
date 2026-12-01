@@ -74,6 +74,21 @@ const TEXT_FLOW = false;
 // követő görgetés-hajlítást kap (TEXT_BEND), és a sorok összecsukódása időben is simított (o.tUs), így egy nagy görgetés-lépésre
 // sem ugrik
 const TRACK_ELASTIC = 0, TEXT_BEND = 0.35;
+// Lebegő, folyékony követés (Patrik: „ilyen floaty folyékony érzés kéne”; 0 = ki): minden elem kicsit lemaradva, rugósan úszik
+// a lap után (lásd updateDrum, flo), gyors görgetésnél a képek a mozgás irányában enyhén megnyúlnak és megdőlnek
+const FLOATY = 1;
+// egy elem lebegő eltolása: a lemaradás a sebességgel nő, de korlátos (M), és alulcsillapított rugóval követi, így megállva
+// lágyan, kicsit túllendülve áll be. v: a célhely sebessége (px/s); L: lemaradási idő (s); w: a rugó (rad/s). Visszaad: {d, dv}
+function flo(F, v, dt, L, w, M) {
+  const dt0 = Math.max(dt, 1e-4), tgt = -M * Math.tanh(L * v / M), z = 0.52;
+  const n = Math.max(1, Math.ceil(dt0 / (1 / 120))), h = dt0 / n;
+  for (let i = 0; i < n; i++) {                   // fél-implicit Euler, kis lépésekben (stabil)
+    F.dv += (w * w * (tgt - F.d) - 2 * z * w * F.dv) * h;
+    F.d += F.dv * h;
+  }
+  return F;
+}
+const hash1 = x => { const t = Math.sin(x * 12.9898 + 4.1) * 43758.5453; return (t - Math.floor(t)) * 2 - 1; };
 
 /* ---------- Elrendezés (px; y: lefelé, a tartalom tetejétől; yc: az elem közepe, s = yc-nél áll a képernyő közepén) ---------- */
 export function drumLayout(o) {
@@ -1404,6 +1419,24 @@ export function updateDrum(dt, s, closing, sRaw = s) {
   items.forEach(o => {
     const it = o.it;
     const u = s - it.yc;
+    // Lebegés a lap után (FLOATY): a kirajzolt hely (uD) a valódi (u) mögött kicsit lemarad, rugósan, túllendülve áll be;
+    // elemenként kicsit más tempóban (a galéria-sorban balról jobbra egyre lassabban), a név a képével együtt mozdul.
+    // A lemaradás korlátos (0,09 képernyő), és az elemek közti különbség kicsi, így nem csúsznak egymásra.
+    let uD = u, flV = 0;
+    if (!it.flat) {
+      if (!o.fl || reduced || !FLOATY || Math.abs(u - o.fl.u) > vh * 0.5) o.fl = { u, d: 0, dv: 0 };
+      const F = o.fl, v = (u - F.u) / Math.max(dt, 1e-4); F.u = u;
+      if (it.of && it.of.flD !== undefined) { uD = u + it.of.flD - (it.of.flS || 0); }
+      else if (!reduced && FLOATY) {
+        const hv = hash1(it.yc * 0.013 + (it.tx || 0) * 0.007), cr = it.ncol > 1 ? it.col / (it.ncol - 1) : 0;
+        const L = 0.17 * (1 + 0.22 * hv) * (1 + 0.35 * cr) * (it.kind === 'img' ? 1 : 0.8);
+        const w = 8.6 * (1 + 0.12 * hash1(it.yc * 0.021 + 1.7)) * (1 - 0.12 * cr);
+        flo(F, v, dt, L, w, vh * 0.09);
+        uD = u + F.d; flV = v + F.dv;
+      }
+      it.flD = uD - u;
+    }
+    it.flS = 0;
     if (it.flat) {                                   // a kivezetés szavai: síkban, a testen kívül; széthúzva jönnek, görgetésre összeállnak
       const vis = Math.abs(u) < vh * 0.5 + it.h && ca > 0.002;
       o.holder.visible = vis;
@@ -1466,15 +1499,25 @@ export function updateDrum(dt, s, closing, sRaw = s) {
     }
     // vízszintes pályán futó elemek: a képsor képei a rögzítésben megtett úttal, a névszalag a görgetéssel (és lassan
     // magától is) balra úszik, körbe
-    let X = null, Bh = 0;
-    if (it.strip !== undefined) { const pn = DL.pins[it.strip]; X = it.tx - pn.h; Bh = pn.bh || 0; }
+    let X = null, Bh = 0, flX = 0;
+    if (it.strip !== undefined) {
+      const pn = DL.pins[it.strip]; X = it.tx - pn.h; Bh = pn.bh || 0;
+      // a képsor képei is lebegve követik a vízszintes utat (egymás után kicsit más tempóban)
+      if (!o.fx || reduced || !FLOATY || Math.abs(X - o.fx.u) > DL.vw * 0.5) o.fx = { u: X, d: 0, dv: 0 };
+      const F = o.fx, v = (X - F.u) / Math.max(dt, 1e-4); F.u = X;
+      if (!reduced && FLOATY) {
+        const hv = hash1(it.tx * 0.011 + 3.3);
+        flo(F, v, dt, 0.17 * (1 + 0.2 * hv), 8.6 * (1 + 0.1 * hash1(it.tx * 0.017)), DL.vw * 0.06);
+        X += F.d; flX = v + F.dv;
+      }
+    }
     else if (it.kind === 'mq') { const L = it.loopL, m = s * 0.6 + (reduced ? 0 : floatT * 26); X = ((it.tx - m + L / 2) % L + L) % L - L / 2; }
     // belemerülés: a kép középre érve megnő a test belsejéig (a hullám sávja szabadon marad), a függőleges ív kisimul
     let iw = it.w, ih = it.h, scI = null, flI = 0, eI = 0, xNow = it.x, focA = 1;
     // fókusz-elrendezés (drumLayout): nyugalomban kisebb, oldalt; a képernyő közepéhez érve megnő és középre csúszik;
     // a kicsi kép halványabb (mint a referencián: sötétből világosodik ki)
     if (it.foc) {
-      const F = it.foc, t = clamp((Math.abs(u) - vh * 0.04) / (vh * 0.38), 0, 1), g = 1 - t * t * (3 - 2 * t), e = reduced ? 1 : ease(g);
+      const F = it.foc, t = clamp((Math.abs(uD) - vh * 0.04) / (vh * 0.38), 0, 1), g = 1 - t * t * (3 - 2 * t), e = reduced ? 1 : ease(g);
       iw = lerp(F.wr, it.w, e); ih = lerp(F.hr, it.h, e); xNow = lerp(F.xr, it.x, e);
       scI = [iw / it.w, ih / it.h]; focA = 0.45 + 0.55 * e;
     }
@@ -1498,21 +1541,31 @@ export function updateDrum(dt, s, closing, sRaw = s) {
       o.bias.rr.value.set(iw, ih, lerp(it.radius, DL.mob ? 18 : 28, eI));
       o.bias.asp.value = iw / ih;
     }
-    const vis = Math.abs(u) - ih / 2 < lim && (X === null || Math.abs(X) - iw / 2 < DL.Lx + 20) && ca > 0.002;
+    const vis = Math.abs(uD) - ih / 2 < lim && (X === null || Math.abs(X) - iw / 2 < DL.Lx + 20) && ca > 0.002;
     o.holder.visible = vis;
     if (vis) {
       // beúszás alulról (Patrik: „ne oldalról, hanem lentről ússzanak fel”; előtte a saját oldaluk felől, vízszintesen
       // csúsztak be): az oldalra tett képek és szövegek a pályán lemaradva, lejjebb jönnek, és gyorsabban, lassulva
       // érik utol a helyüket (a közép alatt ~0,18 képernyőnyire); felfelé egyenesen mennek ki
-      let ur = u;
-      if (it.slide && (it.kind === 'img' || !TEXT_FLOW) && !reduced) ur = u - vh * 0.2 * (1 - ease(THREE.MathUtils.smoothstep(u, -vh * 0.9, -vh * 0.18)));
+      let ur = uD;
+      if (it.slide && (it.kind === 'img' || !TEXT_FLOW) && !reduced) ur = uD - vh * 0.2 * (1 - ease(THREE.MathUtils.smoothstep(u, -vh * 0.9, -vh * 0.18)));
       // galéria (Patrik: „szépen fokozatosan felúsznak, de egy csoportban lennének”): a sor képei balról jobbra egymás után,
       // kicsit lemaradva úsznak fel, és a közép alatt beállnak egy sorba; közeledve sötétből világosodnak ki
       const gi = it.col !== undefined ? it : (it.of && it.of.col !== undefined ? it.of : null);
       if (gi) {
         const ui = s - gi.yc;
-        if (gi.ncol > 1 && !reduced) ur = u - vh * 0.16 * (gi.col / (gi.ncol - 1)) * (1 - ease(THREE.MathUtils.smoothstep(ui, -vh * 0.95, -vh * 0.16)));
+        if (gi.ncol > 1 && !reduced) ur = uD - vh * 0.16 * (gi.col / (gi.ncol - 1)) * (1 - ease(THREE.MathUtils.smoothstep(ui, -vh * 0.95, -vh * 0.16)));
         focA = 0.45 + 0.55 * THREE.MathUtils.smoothstep(ui, -vh * 0.62, -vh * 0.1);
+      }
+      // folyékony nyúlás: gyors mozgásnál a kép a mozgás irányában legfeljebb ~4%-kal megnyúlik (mint egy csepp), keresztben
+      // kicsit keskenyebb; a neve ennyivel lejjebb kerül (flS), hogy ne fusson rá
+      if (it.kind === 'img' && FLOATY && !reduced && !eI) {
+        const sv = X !== null ? flX : flV, st = 0.04 * Math.tanh(Math.abs(sv) / (vh * 2.6));
+        if (st > 1e-4) {
+          const a0 = scI ? scI[0] : 1, b0 = scI ? scI[1] : 1;
+          scI = X !== null ? [a0 * (1 + st), b0 * (1 - 0.35 * st)] : [a0 * (1 - 0.35 * st), b0 * (1 + st)];
+          if (X === null) it.flS = st * ih / 2;
+        }
       }
       placeOnPath(o, ur, k, it.kind === 'title' || it.kind === 'desc' ? bendT : bendB, X, scI, flI, Bh);
       // a galéria-sor alulról szélesebb közzel jön, középre érve beáll (a név a képével együtt mozdul)
@@ -1537,6 +1590,8 @@ export function updateDrum(dt, s, closing, sRaw = s) {
         const th = floatT * 0.57 - 6.2832 * u / (vh * 1.8);
         fy = 4.5 * Math.sin(th); fx = 2.7 * Math.cos(th);              // Patrik: „picit jobban mozoghatnak” (előtte 2,5 / 1,5 px)
         rx = 0.016 * Math.cos(th); ry = 0.011 * Math.sin(th);
+        // lebegve a kép a mozgás irányában alig megdől (mint egy lap a vízben): felfelé úszva a teteje kicsit hátrébb
+        if (it.kind === 'img' && FLOATY && !eI && X === null) rx -= 0.024 * Math.tanh(flV / (vh * 2.6));
       }
       // Folyékony hover (gépen): mintha az ujjunkat húznánk át a folyadékon (a shader a clipped-ben). A nyom első pontja
       // mindig a kurzornál van (pontosan követi), ~40 ms-onként egy másolat marad hátra, és mind lágyan elhalványul; az
@@ -1588,12 +1643,12 @@ export function updateDrum(dt, s, closing, sRaw = s) {
         rx -= o.tlX; ry += o.tlY;
       } else if (o.tlX || o.tlY) { o.tlX *= Math.exp(-dt * 4); o.tlY *= Math.exp(-dt * 4); rx -= o.tlX; ry += o.tlY; }
       o.holder.rotation.x = rx; o.holder.rotation.y = ry;
-      o.holder.position.set(((X !== null ? 0 : xNow + sp) + fx) * k, fy * k, -u * Math.sin(rx) * k);
+      o.holder.position.set(((X !== null ? 0 : xNow + sp) + fx) * k, fy * k, -ur * Math.sin(rx) * k);
       // belemerüléskor a többi tartalom elhalványul (csak a kép és körülötte a hullám marad); a fókusz-képek és a galéria
       // kicsiben / érkezőben halványabbak
       let a = ca * (it.imm ? 1 : 1 - immE) * focA;
       if (it.kind === 'label') {                     // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
-        const im = it.of, ui = s - im.yc;
+        const im = it.of, ui = s - im.yc + (im.flD || 0);
         const over = hov && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
         o.hv = (o.hv || 0) + ((over ? 1 : 0) - (o.hv || 0)) * Math.min(1, dt * 9);
         a = ca * (0.7 + 0.3 * o.hv) * (1 - immE) * focA;
