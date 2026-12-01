@@ -482,7 +482,9 @@ export function drumLayout(o) {
   const fb = mob ? 1 : Math.min(vw / 1440, vh / 1024);
   const outro = { sExit, ycText, th: oth, btnYc: ycText + oth / 2 + (21 + 30) * fb, btnW: 210 * fb, btnH: 60 * fb, btnFs: 20 * fb };
   const floor = pMax + vh - 6;                                                  // a lap végén a padló a képernyő legalján (Patrik: ne lebegjenek)
-  const pillW = Math.min(PW / k, (mob ? vw : 900) / 3.3);
+  // telefonon nagyobbak (a képernyő ~43%-a): a harmadánál kisebb pillen a felirat ~10, a kategória ~5 px lett, és pixelesnek
+  // hatott (Patrik: „telefonon nagyon pixeles a lent lévő pillek”)
+  const pillW = Math.min(PW / k, mob ? vw / 2.35 : 900 / 3.3);
   // Lap-térkép: a görgetés (s) → a lap helye (p). A rögzítéseknél a lap megáll, a görgetés ott mást mozgat; az átmenet lágy
   // (pZ hosszon a lap lelassul, közben a rögzített mozgás felgyorsul, és fordítva), nem törik meg a mozgás.
   const pZ = vh * 0.22;
@@ -1155,8 +1157,12 @@ export function buildDrum(grp, layout, k, opts) {
     const mesh = onLayer(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), tm), LAYER_BG);
     mesh.frustumCulled = false; mesh.renderOrder = 0;
     group.add(mesh);
-    if (morphT < 0.01) tintRv = opts.img.rv || 0;    // új nyitás: onnan folytatja, ahol a hover tartott
-    body.tint = { mesh, mat: tm, u: un };
+    // új nyitás: onnan folytatja, ahol a hover tartott. Ha a pill nem mutatta a képét (érintésnél nincs hover, vagy nem volt
+    // rajta a kurzor), a kép középről nyílt volna ki teljes fényerővel, és felvillant a test közepén (Patrik: „megnyitásuk
+    // után felvillan valami a kép közepére”): ilyenkor a test egyből a halvány projektszínnel nyílik (quiet)
+    const quiet = (opts.img.rv || 0) < 0.5;
+    if (morphT < 0.01) tintRv = quiet ? 1.3 : opts.img.rv;
+    body.tint = { mesh, mat: tm, u: un, quiet };
   }
   items = DL.items.map(it => makeItem(it, k));
   if (document.fonts && document.fonts.load) {
@@ -1311,8 +1317,8 @@ export function updateDrum(dt, s, closing, sRaw = s) {
     t.u.uReveal.value = tintRv; t.u.uTime.value += dt;
     // a kinőtt testben ennyire átlátszó (Glass panel „Pill színe”, alap 24%): az átlátszóságot állítjuk, nem a fényerőt,
     // különben 0%-on is fekete réteg takarta a mögötte lévő hullámokat (Patrik)
-    t.u.uAlpha.value = lerp(1, S.pjTint / 100, grow);
-    t.u.uFlat.value = ease(clamp(grow * 1.25, 0, 1));   // kinyitva a kép már nem látszik, csak a projekt színe (Patrik)
+    t.u.uAlpha.value = t.quiet ? S.pjTint / 100 * ease(clamp(grow * 2, 0, 1)) : lerp(1, S.pjTint / 100, grow);
+    t.u.uFlat.value = t.quiet ? 1 : ease(clamp(grow * 1.25, 0, 1));   // kinyitva a kép már nem látszik, csak a projekt színe (Patrik)
   }
   // a tartalom a pályán: középen sík, a széleken felénk hajlik
   const lim = DL.A + DL.Rc * Math.PI / 2, vh = DL.vh;
