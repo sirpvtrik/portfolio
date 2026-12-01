@@ -458,10 +458,12 @@ onSelect(open);
 // A lap végén a halom egy pilljére kattintva az a projekt nyílik meg (henger): rövid elhalványulás (a kivezetés szövege, a gomb
 // és a többi pill), közben a kiválasztott pill a helyén marad, és abból nő ki az új projekt teste, felegyenesedve
 let switchTo = -1, switchT = 0, closeTo = null;   // closeTo: a halomból nyitott projekt a torony közepére csukódik vissza
-onHeapPick(i => {
+function pickProject(i) {
   if (!isOpen || closing || switchTo >= 0 || i === cur || !L || !L.drum) return;
   switchTo = i; switchT = 0; heapKeep(i); drumFadeOut();
-});
+}
+onHeapPick(pickProject);
+export const projectDebugPick = pickProject;         // (hibakereséshez: ugyanaz, mint a kattintás a halom pilljére)
 function doSwitch() {
   const i = switchTo; switchTo = -1; heapKeep(-1);
   dispose();
