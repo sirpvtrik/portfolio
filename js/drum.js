@@ -113,6 +113,12 @@ export function drumLayout(o) {
   let prevText = false;
   // a pálya: középen sík (±A), a széleken r sugarú ívben felénk hajlik (a kilépő képek kiszélesednek, szétnyílnak)
   const A = vh * 0.26, Rc = vh * 0.36;
+  // vízszintes pálya (a vízszintes képsor és a névszalag): középen sík, a test bal / jobb széle felé Rx sugarú ívben felénk
+  // hajlik, mint fent és lent (a pill mindkét irányban henger); a képernyő szélét kb. 1 radiánnyi ívnél éri el
+  const Rx = mob ? Math.min(vh * 0.36, vw * 0.3) : vh * 0.36, Ax = vw / 2 - 0.84 * Rx, Lx = Ax + Rx * Math.PI / 2;
+  // Rögzítések (pin): itt a lap megáll, és a görgetés mást mozgat (a vízszintes képsort, vagy kitart a belemerülés);
+  // { at: a rögzített elem közepe (lap-pixel), len: a rögzítés hossza (görgetés-pixel), kind }
+  const pins = [];
   const items = [];
   // a leírás kezdetben a képernyő alján (széthúzva), felfelé jövet áll össze
   const sW = mob ? vw - 84 : Math.max(dW + 24, vw - 160);                      // a szélén ne érjen bele az üveg lencséjébe
@@ -293,6 +299,69 @@ export function drumLayout(o) {
     edges(x - w / 2, x + w / 2);
     prevText = false;
   };
+  // VÍZSZINTES KÉPSOR ({ strip: [kép, …] }): a sor közepe a képernyő közepére ér, ott a lap megáll (rögzítés), és a görgetés
+  // vízszintesen viszi a képeket jobbról balra; a test bal / jobb szélénél a pálya felénk hajlik (mint fent és lent), így a
+  // képek a széleken kiszélesedve, „szétnyílva” jönnek be és mennek ki. Az első kép a nagy képek bal széléhez igazodik, a
+  // végén az utolsó a jobb széléhez; utána a lap megy tovább. A képek egyforma magasak, a saját arányukban.
+  const strip = gs => {
+    const asp = gs.map(q => (q && q.aspect) || cvW / cvH);
+    const hS = mob ? Math.min(vh * 0.4, (vw - 72) / Math.max(...asp)) : Math.min(capH, vh * 0.56);
+    const gS = mob ? 14 : Math.max(24, 40 * f), left = mob ? -(vw - 72) / 2 : -cvW / 2;
+    if (prevText) y += Gi - lastGap;
+    const yc = y + hS / 2, pi = pins.length;
+    let x = left;
+    gs.forEach((g, j) => {
+      const w = hS * asp[j];
+      items.push({ kind: 'img', w, h: hS, x: 0, tx: x + w / 2, strip: pi, yc, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true });
+      x += w + gS;
+    });
+    pins.push({ at: yc, len: Math.max(0, x - gS + left), kind: 'strip' });          // az utolsó kép jobb széle a nagy képek jobb széléig
+    y += hS; edges(left, -left); prevText = false;
+  };
+  // BELEMERÜLÉS ({ src, aspect, immerse: true }): a kép középre érve megnő, és kitölti a pill-testet (a szélén a hullám sávja
+  // szabadon marad); ott a lap egy kicsit megáll (rögzítés), közben a kép lassan közelebb jön, majd visszakicsinyedik, és a
+  // lap megy tovább. A többi tartalom ilyenkor elhalványul. Gépen kitölti a keretet (ha a kép aránya nem tér el nagyon,
+  // különben teljes magasságban áll), telefonon a teljes szélességben, a saját arányában.
+  // A kitöltés módja a kép és a keret arányából: 'cover' (kitölti, a széleiből kicsit levág), 'contain' (teljes magasságban /
+  // szélességben, vágás nélkül), 'pan' (kitölti, és mivel erősen ki van vágva — pl. telefonon a fekvő kép —, a rögzítés alatt
+  // a görgetéssel végigúszik rajta: pásztázás; ehhez hosszabb a rögzítés)
+  const immerse = g => {
+    const a = (g && g.aspect) || cvW / cvH;
+    let w = mob ? vw - 72 : cvW, h = w / a;
+    if (h > capH) { h = capH; w = h * a; }
+    if (prevText) y += Gi - lastGap;
+    const pad = mob ? 16 : 46, fa = (vw - 2 * (10 + pad)) / (vh - 2 * (10 + pad)), fr = Math.min(a / fa, fa / a);
+    const mode = g.fit === 'contain' ? 'contain' : fr >= (g.fit === 'cover' ? 0.5 : 0.64) ? 'cover' : 'pan';
+    const it = { kind: 'img', w, h, x: 0, src: srcOf(g), radius, big: true, imm: true, nat: a, mode, pad, pin: pins.length };
+    add(it, h);
+    pins.push({ at: it.yc, len: vh * (mode === 'pan' ? 1.1 : mob ? 0.45 : 0.7), kind: 'imm' });
+    edges(-w / 2, w / 2); prevText = false;
+  };
+  // NÉVSZALAG ({ marquee: true } → a galéria fajtanevei, vagy { marquee: ['…', …] }): nagy, nagybetűs Nohemi Bold szalag a
+  // képek között, felváltva telt és körvonalas nevekkel; a görgetéssel (és lassan magától is) balra úszik, és a test két
+  // szélén felénk hajlik, mint a vízszintes képsor; körbe fut (végtelen)
+  const marquee = names => {
+    if (!names.length) return;
+    const ms = mob ? Math.max(40, vw * 0.12) : Math.min(Math.max(72, 150 * f), vh * 0.16), mh = ms * 1.3;
+    measure.font = `700 ${ms}px ${FONT}`;
+    const gM = ms * 0.5, dot = ms * 0.065, base = [];
+    let L = 0;
+    names.forEach((n, j) => {
+      const t = String(n).toLocaleUpperCase('hu'), tw = measure.measureText(t).width, w = tw + 2 * gM + 2 * dot;
+      base.push({ t, tw, w, outline: j % 2 === 1 });
+      L += w;
+    });
+    let reps = 1;                                                                   // ha rövid, ismételjük (ne legyen rés a szalagban)
+    while (L * reps < 2 * Lx + Math.max(...base.map(b => b.w)) + 40) reps++;
+    if (prevText) y += Gi - lastGap;
+    const yc = y + mh / 2;
+    let x = 0;
+    for (let r = 0; r < reps; r++) base.forEach(b => {
+      items.push({ kind: 'mq', text: b.t, tw: b.tw, size: ms, w: b.w, h: mh, x: 0, tx: x + b.w / 2, loopL: L * reps, outline: b.outline, dot, gM, yc });
+      x += b.w;
+    });
+    y += mh; prevText = false;
+  };
   // VÁLTOZATOS ELRENDEZÉS (Patrik: kép mellett szöveg, lépcsőzetes képek, oldalról beúszva; „a szöveg ne mindig középen
   // legyen”): a szélesebb sáv (CWd) két oldalára igazítva; kép 56%, szöveg-oszlop 38%, köztük 6%
   const row = r => {
@@ -334,6 +403,9 @@ export function drumLayout(o) {
   for (let i = 0; i < (chapters.length ? 0 : full.length); i++) {
     const g = full[i], g2 = full[i + 1];
     if (!mob && g && g.pair && g2 && !g2.text) { pair(g, g2); i++; }
+    else if (g && g.strip) strip(g.strip);
+    else if (g && g.immerse && !g.video) immerse(g);
+    else if (g && g.marquee) marquee(Array.isArray(g.marquee) ? g.marquee : gallery.filter(q => q && q.name).map(q => q.name));
     else if (g && (g.row || g.stagger)) {
       if (!mob) { if (g.row) row(g.row); else stagger(g.stagger); }
       else (g.row || g.stagger).forEach((q, j) => { if (j) gap(prevText ? Gt : Gi); big(q); });   // telefonon egymás alatt, középen
@@ -394,8 +466,8 @@ export function drumLayout(o) {
   const maxW100 = Math.max(...oLines.map(l => measure.measureText(l).width));
   const ofs = Math.min(128 * vw / 1440, vh * 0.17, (vw * (mob ? 0.9 : 0.92)) / maxW100 * 100);   // Figma: Nohemi Bold 128 / 1,15
   const olh = ofs * 1.15, oth = oLines.length * olh;
-  const sMax = Math.max(0, sExit + vh + oth / 2);
-  const ycText = sMax - vh * 0.14;                                             // a lap végén a szöveg a közép fölött áll
+  const pMax = Math.max(0, sExit + vh + oth / 2);                               // a lap vége (lap-pixelben)
+  const ycText = pMax - vh * 0.14;                                             // a lap végén a szöveg a közép fölött áll
   measure.font = `700 ${ofs}px ${FONT}`;
   const osp = measure.measureText(' ').width;
   oLines.forEach((line, li) => {
@@ -409,9 +481,18 @@ export function drumLayout(o) {
   });
   const fb = mob ? 1 : Math.min(vw / 1440, vh / 1024);
   const outro = { sExit, ycText, th: oth, btnYc: ycText + oth / 2 + (21 + 30) * fb, btnW: 210 * fb, btnH: 60 * fb, btnFs: 20 * fb };
-  const floor = sMax + vh - 6;                                                  // a lap végén a padló a képernyő legalján (Patrik: ne lebegjenek)
+  const floor = pMax + vh - 6;                                                  // a lap végén a padló a képernyő legalján (Patrik: ne lebegjenek)
   const pillW = Math.min(PW / k, (mob ? vw : 900) / 3.3);
-  return { vw, vh, k, mob, f, A, Rc, items, sMax, outro, heap: { floor, width: vw, k, vh, vw, pillW } };
+  // Lap-térkép: a görgetés (s) → a lap helye (p). A rögzítéseknél a lap megáll, a görgetés ott mást mozgat; az átmenet lágy
+  // (pZ hosszon a lap lelassul, közben a rögzített mozgás felgyorsul, és fordítva), nem törik meg a mozgás.
+  const pZ = vh * 0.22;
+  let acc = 0;
+  pins.forEach(pn => { pn.sAt = pn.at + acc; acc += pn.len; });
+  const R = t => t <= 0 ? 0 : t >= pZ ? t - pZ / 2 : pZ * (Math.pow(t / pZ, 3) - Math.pow(t / pZ, 4) / 2);
+  const pinH = (pn, s) => R(s - pn.sAt + pZ / 2) - R(s - pn.sAt - pn.len + pZ / 2);     // a rögzítésben megtett út (0 … len)
+  const pageOf = s => { let p = s; for (const pn of pins) p -= pinH(pn, s); return p; };
+  return { vw, vh, k, mob, f, A, Rc, Ax, Rx, Lx, items, pins, pZ, pinH, pageOf, sMax: pMax + acc, pMax, outro,
+    heap: { floor, width: vw, k, vh, vw, pillW } };
 }
 
 /* ---------- Rajzolók ---------- */
@@ -467,6 +548,17 @@ function drawWord(g, it, q) {
   const cap = g.measureText('H').actualBoundingBoxAscent || it.size * q * 0.7;
   g.fillStyle = '#ffffff'; g.fillText(it.text, it.w * q / 2, it.h * q / 2 + cap / 2);
 }
+// névszalag: egy név (telt vagy körvonalas), utána elválasztó pötty
+function drawMq(g, it, q) {
+  const H = it.h * q, sz = it.size * q;
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.font = `700 ${sz}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = '0px';
+  const cap = g.measureText('H').actualBoundingBoxAscent || sz * 0.7, y = H / 2 + cap / 2, x = it.gM * q;
+  if (it.outline) { g.lineWidth = Math.max(1.2, sz * 0.012); g.lineJoin = 'round'; g.strokeStyle = 'rgba(242,242,242,0.9)'; g.strokeText(it.text, x, y); }
+  else { g.fillStyle = '#f2f2f2'; g.fillText(it.text, x, y); }
+  g.fillStyle = 'rgba(242,242,242,0.55)';
+  g.beginPath(); g.arc((2 * it.gM + it.tw + it.dot) * q, H / 2, it.dot * q, 0, Math.PI * 2); g.fill();
+}
 function drawLabel(g, it, q) {
   g.textAlign = it.center ? 'center' : 'left'; g.textBaseline = 'middle';
   g.font = `400 ${it.size * q}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = (0.06 * it.size * q) + 'px';
@@ -496,11 +588,11 @@ function drawDesc(g, it, q, p = 1) {
 // kép a Figma szerint: 20 px sarok, 95% (a belső perem-ragyogás kikerült, Patrik)
 function imageDrawer(it, onLoad) {
   return (g, q) => {
-    const W = it.w * q, H = it.h * q, r = it.radius * q;
+    const W = it.imm ? g.canvas.width : it.w * q, H = it.imm ? g.canvas.height : it.h * q, r = it.imm ? 0 : it.radius * q;
     const im = new Image();
     im.onload = () => {
       const sc = Math.max(W / im.width, H / im.height), iw = im.width * sc, ih = im.height * sc;
-      g.save(); rrPath(g, 0, 0, W, H, r); g.clip(); g.globalAlpha = 0.95;
+      g.save(); rrPath(g, 0, 0, W, H, r); g.clip(); g.globalAlpha = it.imm ? 1 : 0.95;
       g.drawImage(im, (W - iw) / 2, (H - ih) / 2, iw, ih);
       g.restore();
       // sötét-e a kép felső és alsó széle (a belső parallaxishoz: a sötét szélű kép nagyítás nélkül tolódhat, a szélén a
@@ -545,9 +637,12 @@ function clipped(mat, bias, lod) {
       // belső parallaxis (uPx: x a nagyítás a kereten belül, y a tartalom függőleges eltolása uv-ben): a kép tartalma
       // lassabban mozog, mint a lekerekített kerete, mintha ablakon át látnánk; a keret formája (az alfa) marad
       sh.uniforms.uPx = bias.px;
-      sh.fragmentShader = 'uniform float uBias, uAsp, uFl;\nuniform vec2 uBlur, uPx;\nuniform vec4 uTr[8];\nuniform float uTs[8];\n' + sh.fragmentShader.replace('#include <map_fragment>',
+      // belemerülés: a kép mérete és aránya menet közben változik, ezért a kivágást (uCrop: uv-skála, eltolás) és a
+      // lekerekített sarkot (uRR: szélesség, magasság, sugár képpontban; x = 0: a textúra alfája) a shader adja
+      sh.uniforms.uCrop = bias.cr; sh.uniforms.uRR = bias.rr;
+      sh.fragmentShader = 'uniform float uBias, uAsp, uFl;\nuniform vec2 uBlur, uPx;\nuniform vec4 uTr[8], uCrop;\nuniform vec3 uRR;\nuniform float uTs[8];\n' + sh.fragmentShader.replace('#include <map_fragment>',
         THREE.ShaderChunk.map_fragment.replace('vec4 sampledDiffuseColor = texture2D( map, vUv );', `vec4 sampledDiffuseColor;
-        vec2 uvW = (vUv - 0.5) / uPx.x + 0.5 + vec2(0.0, uFl > 0.5 ? -uPx.y : uPx.y); float shine = 0.0;
+        vec2 uvW = (vUv - 0.5) * uCrop.xy / uPx.x + 0.5 + uCrop.zw + vec2(0.0, uFl > 0.5 ? -uPx.y : uPx.y); float shine = 0.0;
         if (uTs[0] + uTs[2] + uTs[5] > 0.0005) {
           vec2 disp = vec2(0.0);
           for (int i = 0; i < 8; i++) {
@@ -575,6 +670,11 @@ function clipped(mat, bias, lod) {
           float sa = texture2D( map, uvW ).a;
           sampledDiffuseColor = vec4(acc.rgb / max(acc.a, 1e-3), sa);
         }
+        if (uRR.x > 0.0) {
+          vec2 rq = abs((vUv - 0.5) * uRR.xy) - uRR.xy * 0.5 + uRR.z;
+          float rd = length(max(rq, 0.0)) + min(max(rq.x, rq.y), 0.0) - uRR.z;
+          sampledDiffuseColor.a = clamp(0.5 - rd, 0.0, 1.0) * 0.95;
+        }
         sampledDiffuseColor.rgb *= 1.0 + shine;`));
     }
     sh.fragmentShader = 'uniform vec4 uClip;\nuniform float uClipR;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
@@ -587,17 +687,21 @@ function clipped(mat, bias, lod) {
 }
 
 /* ---------- Állapot ---------- */
-let group = null, DL = null, kk = 1, st = null, body = null, items = [];
+let group = null, DL = null, kk = 1, st = null, stC = null, body = null, items = [];   // st: ahonnan kinő, stC: ahová visszacsukódik (ha más)
 let morphT = 99, closeT = -1, ca = 0;
 let tintRv = 0;                                   // a projekt színe a testben: a pill hover-képének kinyílása (megmarad átméretezéskor)
 
-export function drumStart() { morphT = 0; closeT = -1; ca = 0; outroT = 0; bendS = null; bendB = 0; bendV = 0; bendT = 0; waveRel = false; }       // nyitás: a pill kinyúlik
+export function drumStart() { morphT = 0; closeT = -1; ca = 0; outroT = 0; bendS = null; bendB = 0; bendV = 0; bendT = 0; waveRel = false; fadeOut = false; fadeA = 1; }       // nyitás: a pill kinyúlik
 export function drumSkipIntro() { morphT = 99; }                         // újraépítéskor (átméretezés, csúszka) nincs újra kinyúlás
 export function drumClose() { closeT = 0; }
+// a halomból másik projekt nyílik: a tartalom (a kivezetés szövege) elhalványul, a test nem csukódik vissza (már kigördült)
+let fadeA = 1, fadeOut = false;
+export function drumFadeOut() { fadeOut = true; }
 // a kivezetés nagy szövege összeállt-e már (és eltelt-e utána egy lélegzetnyi idő): a pillek csak ezután hullanak le
 let outroT = 0;
 let floatT = 0;                                   // a lebegés ideje
 export const drumOutroReady = () => outroT > 0.35;                              // Vissza: összecsukódás
+export const drumDebug = () => DL;                                                // (hibakereséshez: az aktuális elrendezés)
 
 function texFromCanvas(cv) {
   const tex = new THREE.CanvasTexture(cv);
@@ -617,14 +721,15 @@ function makeItem(it, k) {
   const q = Math.min(4000 / Math.max(it.w, it.h, 1), Math.min(2, window.devicePixelRatio || 1) *
     (it.kind === 'title' || it.kind === 'label' || it.kind === 'sheet' || it.kind === 'num' ? 1.5 : 1));   // a széles leírás kisebb felbontással (kockánként újrarajzolódik)
   // vízszintesen is felosztva (a görgetés-hajlításhoz): a képek és a cím 16 sávban, a kisebbek 4-ben
-  const xs = it.flat ? 1 : (it.kind === 'img' || it.kind === 'title' ? 16 : 4);
+  const xs = it.flat ? 1 : (it.kind === 'img' || it.kind === 'title' ? 16 : it.kind === 'mq' ? 14 : 4);
   const geo = new THREE.PlaneGeometry(it.w * k, it.h * k, xs, it.flat ? 1 : Math.max(24, Math.min(96, Math.round(it.h / 10))));
   const o = { it, geo, base: geo.attributes.position.array.slice(), holder: new THREE.Group(), lastU: NaN, mats: [], texs: [], played: false };
   group.add(o.holder);
   // a kép frostja (a ráereszkedő szöveg alatt: mip-eltolás, elmosás sugara)
   o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() }, tr: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
     ts: { value: new Array(8).fill(0) }, asp: { value: it.w / Math.max(1, it.h) }, fl: { value: it.video ? 1 : 0 },
-    px: { value: new THREE.Vector2(1, 0) } };
+    px: { value: new THREE.Vector2(1, 0) }, cr: { value: new THREE.Vector4(1, 1, 0, 0) },
+    rr: { value: it.imm ? new THREE.Vector3(it.w, it.h, it.radius) : new THREE.Vector3(0, 0, 0) } };
   const add = (mat, z, order, geom) => {
     if (!it.flat) clipped(mat, it.kind === 'img' ? o.bias : null, mat.userData.lod);   // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
     const m = onLayer(new THREE.Mesh(geom || o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
@@ -985,17 +1090,23 @@ function makeItem(it, k) {
     o.texs.push(tex, gtex, btex); o.extraGeo = gGeo; o.extraGeo2 = bGeo;
   } else {
     const cv = document.createElement('canvas'); cv.width = Math.round(it.w * q); cv.height = Math.round(it.h * q);
-    const tex = texFromCanvas(cv);
-    if (it.kind !== 'img') textTex(tex);
+    if (it.imm) {                                    // belemerülés: a teljes kép a saját arányában, a kitöltött méretre elég felbontással
+      const W = Math.min(2048, Math.round(Math.max(DL.vw, it.w) * Math.min(1.5, window.devicePixelRatio || 1)));
+      cv.width = W; cv.height = Math.round(W / it.nat);
+    }
+    const tex = it.kind === 'mq' ? wordTex(texFromCanvas(cv)) : texFromCanvas(cv);
+    if (it.kind !== 'img' && it.kind !== 'mq') textTex(tex);
     const g = cv.getContext('2d');
     if (it.kind === 'img') imageDrawer(it, () => { tex.needsUpdate = true; })(g, q);
     else {
       o.p = it.spread ? 0 : 1;
-      const draw = { title: drawTitle, label: drawLabel, word: drawWord, sheet: drawSheet, num: drawNum }[it.kind] || drawDesc;
+      const draw = { title: drawTitle, label: drawLabel, word: drawWord, sheet: drawSheet, num: drawNum, mq: drawMq }[it.kind] || drawDesc;
       o.redraw = () => { g.clearRect(0, 0, cv.width, cv.height); draw(g, it, q, o.p); tex.needsUpdate = true; };
       o.redraw();
     }
-    add(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }), 0, 1);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+    if (it.kind === 'mq') mat.userData.lod = LOD_BIAS;   // a mozgó, hajló betűk ne vibráljanak (mint a szavaknál)
+    add(mat, 0, it.imm ? 4 : 1);                         // a belemerülő kép a többi fölé kerül
     o.texs.push(tex);
   }
   return o;
@@ -1003,7 +1114,7 @@ function makeItem(it, k) {
 
 export function buildDrum(grp, layout, k, opts) {
   disposeDrum();
-  group = grp; DL = layout; kk = k; st = opts.pillStart || null;
+  group = grp; DL = layout; kk = k; st = opts.pillStart || null; stC = opts.closeTo || null;
   // az üvegtest: a toronybeli pill geometriája, amit a négy negyedénél fogva húzunk szét (setStretch)
   const depth01 = S.depth / 100, th = S.thick / 100;
   const geo = glassSlab(stadium, PW, PH, depth01, 72, th);
@@ -1090,19 +1201,43 @@ const P = [0, 0];
 // B: a görgetés-hajlítás (px; Patrik referenciája: görgetés közben a lap rugalmasan meghajlik és kicsit hullámzik): a
 // közepe lemarad a szélekhez képest (koszinuszos ív a képernyő szélességében), plusz egy kis, a magassággal is változó
 // hullám, hogy a sorok ne egyformán hajoljanak
-function placeOnPath(o, u, k, B = 0) {
-  if (Math.abs(u - o.lastU) < 0.05 && Math.abs(B - (o.lastB || 0)) < 0.05) return;
-  o.lastU = u; o.lastB = B;
+// a vízszintes pálya (px, x: a képernyő közepétől mért távolság a pálya mentén): középen sík (±Ax), a test két széle felé
+// Rx sugarú ívben felénk hajlik (z), mint a függőleges fent és lent
+function pathXAt(x, out) {
+  const A = DL.Ax, R = DL.Rx, ax = Math.abs(x), sg = x < 0 ? -1 : 1;
+  if (ax <= A) { out[0] = x; out[1] = 0; return out; }
+  const t = Math.min((ax - A) / R, Math.PI / 2);
+  out[0] = sg * (A + R * Math.sin(t)); out[1] = R * (1 - Math.cos(t));
+  return out;
+}
+const PX = [0, 0];
+// X: a vízszintes pályán futó elemeknél (képsor, névszalag) az elem közepe a pályán (null: a szokásos elem, a holder viszi
+//    az x-ét); sc: [sx, sy] méret-szorzó (belemerülés); fl: a függőleges ív kisimítása (0 → 1, belemerülés)
+// Bh: vízszintes görgetés-hajlítás a képsoron (px): a sor közepe (függőlegesen) lemarad a teteje és az alja mögött
+function placeOnPath(o, u, k, B = 0, X = null, sc = null, fl = 0, Bh = 0) {
+  const sx = sc ? sc[0] : 1, sy = sc ? sc[1] : 1;
+  if (Math.abs(u - o.lastU) < 0.05 && Math.abs(B - (o.lastB || 0)) < 0.05 && (X === null || Math.abs(X - o.lastX) < 0.05) &&
+    sx === o.lastSx && sy === o.lastSy && fl === o.lastFl && Math.abs(Bh - (o.lastBh || 0)) < 0.05) return;
+  o.lastU = u; o.lastB = B; o.lastX = X; o.lastSx = sx; o.lastSy = sy; o.lastFl = fl; o.lastBh = Bh;
   const p = o.geo.attributes.position.array, q = o.base, W = DL.vw, vh = DL.vh, X0 = o.it.x;
+  // az x-et csak a vízszintes pályán futó és a méretezett elemeknél írjuk: a szavas szövegek (rectWord) maguk írják a szavak
+  // x-ét a geometriába (az o.base-ben csak az y-juk friss)
+  const own = X !== null || sc !== null;
   for (let i = 0; i < p.length; i += 3) {
-    const uy = u + q[i + 1] / k;
+    const lx = own ? q[i] * sx / k : p[i] / k, uy = u + q[i + 1] * sy / k;
     pathAt(uy, P);
-    let y = P[0];
-    if (B) {
-      const x = X0 + p[i] / k;
-      y -= B * (0.78 * Math.cos(Math.PI * clamp(x / W, -0.5, 0.5)) + 0.22 * Math.sin(x / W * 8.2 + uy / vh * 5.0));
+    let y = P[0], z = P[1], x = lx;
+    if (fl) { y += (uy - y) * fl; z *= 1 - fl; }
+    if (X !== null) {
+      pathXAt(X + lx, PX); x = PX[0]; z += PX[1];
+      if (Bh) x += Bh * (0.78 * Math.cos(Math.PI * clamp(y / vh, -0.5, 0.5)) + 0.22 * Math.sin(y / vh * 8.2 + (X + lx) / W * 5.0));
     }
-    p[i + 1] = y * k; p[i + 2] = P[1] * k;
+    if (B) {
+      const xw = X !== null ? x : X0 + lx;
+      y -= B * (0.78 * Math.cos(Math.PI * clamp(xw / W, -0.5, 0.5)) + 0.22 * Math.sin(xw / W * 8.2 + uy / vh * 5.0));
+    }
+    if (own) p[i] = x * k;
+    p[i + 1] = y * k; p[i + 2] = z * k;
   }
   o.geo.attributes.position.needsUpdate = true;
 }
@@ -1111,7 +1246,8 @@ let bendT = 0;                                   // a cím és a leírás (kiseb
 let waveRel = false;                             // a kivezetésnél a test elengedte a hullámot (js/waves.js körbeölelés)
 
 /* ---------- Kockánként ---------- */
-export function updateDrum(dt, s, closing) {
+// s: a lap helye (lap-pixel, a rögzítések nélkül), sRaw: a görgetés (a rögzítések ebből számolnak)
+export function updateDrum(dt, s, closing, sRaw = s) {
   if (!body) return;
   const k = kk;
   // kinyúlás / összecsukódás: vízszintesen kicsit előbb nyúlik, mint függőlegesen; közben a pill helyéről középre úszik
@@ -1125,8 +1261,9 @@ export function updateDrum(dt, s, closing) {
     morphT += dt;
     mx = ease(clamp(morphT / 0.75, 0, 1)); my = ease(clamp((morphT - 0.15) / 0.75, 0, 1)); mp = ease(clamp(morphT / 0.9, 0, 1));
     ca = clamp((morphT - 0.7) / 0.4, 0, 1);
+    if (fadeOut) { fadeA = Math.max(0, fadeA - dt / 0.2); ca *= fadeA; }
   }
-  const s0 = st || { x: 0, y: 0, z: 0, sc: 1 };
+  const s0 = (closing && stC) || st || { x: 0, y: 0, z: 0, sc: 1 };
   const sxy = lerp(s0.sc, body.sc1, mp);                // síkban a végső méretre (50 px-es sarok), mélységben marad
   setStretch(body.dxF * mx, body.dyF * my, sxy);
   // „Pill fénye” (Glass panel, S.pjLight): kikapcsolva a kinőtt testen nincs fény, csak a fénytörés (Patrik tesztje);
@@ -1142,6 +1279,7 @@ export function updateDrum(dt, s, closing) {
   body.holder.visible = ex < DL.vh + 60;
   body.holder.position.set(lerp(s0.x, 0, mp), lerp(s0.y, 0, mp) + ex * k * body.pf * mp, lerp(s0.z, 0, mp));
   body.holder.scale.set(sxy, sxy, lerp(s0.sc, 1, mp));
+  body.holder.rotation.z = lerp(s0.rz || 0, 0, mp);       // a halomból nyitva a pill dőléséből egyenesedik fel
   // a test körvonala a képernyőn (az előlap síkjában): ehhez vágjuk a tartalmat
   {
     const px = 1 / (k * body.pf), dpr = renderer.getPixelRatio();
@@ -1163,6 +1301,7 @@ export function updateDrum(dt, s, closing) {
     const t = body.tint, hw = (PW / 2 + body.dx) * sxy, hh = (PH / 2 + body.dy) * sxy;
     t.mesh.visible = body.holder.visible;
     t.mesh.position.set(body.holder.position.x, body.holder.position.y, body.holder.position.z - 0.02);
+    t.mesh.rotation.z = body.holder.rotation.z;
     t.mesh.scale.set(2 * hw, 2 * hh, 1);
     t.u.uAspect.value = hw / Math.max(hh, 1e-4);
     const goal = closing ? 0 : 1.3;                // 1,3: a kinyílás a test sarkáig ér
@@ -1193,6 +1332,27 @@ export function updateDrum(dt, s, closing) {
     bendT += (bendB * TEXT_BEND - bendT) * (1 - Math.exp(-dt * 3));   // a szövegé: kisebb és lassabban követ (nem rángat)
     if (Math.abs(bendT) < 0.02) bendT = 0;
   }
+  // rögzítések (a görgetésből): a vízszintes képsor útja és hajlása, a belemerülés mértéke
+  let immE = 0;
+  DL.pins.forEach(pn => {
+    const h = DL.pinH(pn, sRaw), t = sRaw - pn.sAt;
+    if (pn.kind === 'strip') {
+      if (pn.h === undefined) pn.h = h;
+      const v = (h - pn.h) / Math.max(dt, 1e-3);
+      pn.v = (pn.v || 0) + (v - (pn.v || 0)) * (1 - Math.exp(-dt * 10));
+      const tg = reduced || closing ? 0 : vh * 0.09 * Math.tanh(pn.v / (DL.vw * 1.5));
+      pn.bh = (pn.bh || 0) + (tg - (pn.bh || 0)) * (1 - Math.exp(-dt * 7));
+      if (Math.abs(pn.bh) < 0.02) pn.bh = 0;
+    }
+    pn.h = h;
+    if (pn.kind === 'imm') {
+      const Rg = vh * 0.5, z = DL.pZ;
+      const g = THREE.MathUtils.smoothstep(t, -Rg, z * 0.5) * (1 - THREE.MathUtils.smoothstep(t, pn.len - z * 0.5, pn.len + Rg));
+      pn.e = reduced ? 0 : ease(g);
+      pn.hold = clamp(t / Math.max(pn.len, 1), 0, 1);
+      immE = Math.max(immE, pn.e);
+    }
+  });
   items.forEach(o => {
     const it = o.it;
     const u = s - it.yc;
@@ -1256,7 +1416,34 @@ export function updateDrum(dt, s, closing) {
       if (Math.abs(o.dw - dw) < 0.001) o.dw = dw;
       if (Math.abs(o.pv - o.p) > 0.0005 || Math.abs((o.dw || 0) - (o.dwP || 0)) > 0.001 || (o.settling && o.settling())) { o.dwP = o.dw; o.p = o.pv; o.setP ? o.setP(o.p, dt) : o.redraw(); }
     }
-    const vis = Math.abs(u) - it.h / 2 < lim && ca > 0.002;
+    // vízszintes pályán futó elemek: a képsor képei a rögzítésben megtett úttal, a névszalag a görgetéssel (és lassan
+    // magától is) balra úszik, körbe
+    let X = null, Bh = 0;
+    if (it.strip !== undefined) { const pn = DL.pins[it.strip]; X = it.tx - pn.h; Bh = pn.bh || 0; }
+    else if (it.kind === 'mq') { const L = it.loopL, m = s * 0.6 + (reduced ? 0 : floatT * 26); X = ((it.tx - m + L / 2) % L + L) % L - L / 2; }
+    // belemerülés: a kép középre érve megnő a test belsejéig (a hullám sávja szabadon marad), a függőleges ív kisimul
+    let iw = it.w, ih = it.h, scI = null, flI = 0, eI = 0;
+    if (it.imm) {
+      const pn = DL.pins[it.pin]; eI = pn.e || 0;
+      if (eI > 0) {
+        const Wf = DL.vw - 2 * (10 + it.pad), Hf = DL.vh - 2 * (10 + it.pad), fa = Wf / Hf, na = it.nat;
+        let Wd = Wf, Hd = Hf;                                               // 'cover' és 'pan': kitölti a keretet
+        if (it.mode === 'contain') { if (na > fa) Hd = Wf / na; else Wd = Hf * na; }
+        iw = lerp(it.w, Wd, eI); ih = lerp(it.h, Hd, eI);
+        scI = [iw / it.w, ih / it.h]; flI = eI;
+      }
+      const da = iw / ih, na = it.nat;                                    // a vászon a teljes kép: kivágás a mostani arányra
+      const cx = na > da ? da / na : 1, cy = na > da ? 1 : na / da;
+      let ox = 0, oy = 0;
+      if (it.mode === 'pan') {                                            // pásztázás: a kitartás alatt a görgetéssel végigúszik (balról jobbra / fentről le)
+        const hp = DL.pins[it.pin].hold || 0, sm = hp * hp * (3 - 2 * hp);
+        ox = (sm - 0.5) * (1 - cx); oy = (0.5 - sm) * (1 - cy);
+      }
+      o.bias.cr.value.set(cx, cy, ox, oy);
+      o.bias.rr.value.set(iw, ih, lerp(it.radius, DL.mob ? 18 : 28, eI));
+      o.bias.asp.value = iw / ih;
+    }
+    const vis = Math.abs(u) - ih / 2 < lim && (X === null || Math.abs(X) - iw / 2 < DL.Lx + 20) && ca > 0.002;
     o.holder.visible = vis;
     if (vis) {
       // beúszás alulról (Patrik: „ne oldalról, hanem lentről ússzanak fel”; előtte a saját oldaluk felől, vízszintesen
@@ -1264,7 +1451,7 @@ export function updateDrum(dt, s, closing) {
       // érik utol a helyüket (a közép alatt ~0,18 képernyőnyire); felfelé egyenesen mennek ki
       let ur = u;
       if (it.slide && (it.kind === 'img' || !TEXT_FLOW) && !reduced) ur = u - vh * 0.2 * (1 - ease(THREE.MathUtils.smoothstep(u, -vh * 0.9, -vh * 0.18)));
-      placeOnPath(o, ur, k, it.kind === 'title' || it.kind === 'desc' ? bendT : bendB);
+      placeOnPath(o, ur, k, it.kind === 'title' || it.kind === 'desc' ? bendT : bendB, X, scI, flI, Bh);
       // a galéria-sor alulról szélesebb közzel jön, középre érve beáll (a név a képével együtt mozdul)
       // (Patrik: gyorsabban zárjanak össze, és legyen sima: a zárás már a közép alatt ~0,2 képernyőnyire befejeződik,
       // ötödfokú lágyítással, és időben is simítva, hogy a görgetés egyenetlensége ne látsszon rajta)
@@ -1297,15 +1484,19 @@ export function updateDrum(dt, s, closing) {
       // (a sötét szélű képek és a videók nagyítás nélkül, ~3%-kal tolódnak: a betűs plakátok szélén a szöveg nem vágódik le)
       if (it.big && o.bias) {
         const dark = it.darkEdge || it.video, PZ = dark ? 1 : 1.08, room = dark ? 0.03 : (1 - 1 / PZ) / 2 * 0.8;
-        o.bias.px.value.set(PZ, reduced ? 0 : room * clamp(u / (vh * 0.9), -1, 1));
+        let zm = PZ, dy = reduced ? 0 : room * clamp(u / (vh * 0.9), -1, 1);
+        // belemerülve a kitartás alatt a kép lassan közelebb jön (legfeljebb 6%), a parallaxis elfogy
+        if (it.imm) { zm = lerp(PZ, 1 + 0.06 * (DL.pins[it.pin].hold || 0), eI); dy *= 1 - eI; }
+        o.bias.px.value.set(zm, dy);
       }
       if (it.kind === 'img' && o.bias) {
-        const over = hov && !closing && Math.abs(hx - it.x - sp) < it.w / 2 && Math.abs(hy - ur) < it.h / 2 && Math.abs(ur) < DL.A + it.h / 2;
+        const cx0 = X !== null ? X : it.x + sp;
+        const over = hov && !closing && Math.abs(hx - cx0) < iw / 2 && Math.abs(hy - ur) < ih / 2 && Math.abs(ur) < DL.A + ih / 2;
         const still = 1 - clamp(Math.abs(bendV) / (vh * 0.25), 0, 1);
         const B = o.bias, tr = B.tr.value, ts = B.ts.value;
         for (let i = 1; i < 8; i++) ts[i] *= Math.exp(-dt * 2.8);              // a nyom elhalványul
         if (over && still > 0.05) {
-          const tx = clamp((hx - it.x - sp) / it.w + 0.5, 0, 1), ty = clamp((hy - ur) / it.h + 0.5, 0, 1);
+          const tx = clamp((hx - cx0) / iw + 0.5, 0, 1), ty = clamp((hy - ur) / ih + 0.5, 0, 1);
           if (!o.dr || !o.dr.on) o.dr = { on: true, x: tx, y: ty, vx: 0, vy: 0, t: 0 };
           const D = o.dr, ivx = (tx - D.x) / Math.max(dt, 1e-3), ivy = (ty - D.y) / Math.max(dt, 1e-3), f = 1 - Math.exp(-dt * 14);
           D.vx += (ivx - D.vx) * f; D.vy += (ivy - D.vy) * f; D.x = tx; D.y = ty;
@@ -1326,14 +1517,22 @@ export function updateDrum(dt, s, closing) {
           ts[0] *= Math.exp(-dt * 6);
         }
       }
+      // belemerülve a kép a kurzor felé kicsit megbillen (térhatás), mintha a kezünkben fordítanánk
+      if (eI > 0 && hov && !reduced) {
+        const tX = clamp(hy / (DL.vh * 0.5), -1, 1) * 0.012 * eI, tY = clamp(hx / (DL.vw * 0.5), -1, 1) * 0.016 * eI;   // kicsi: a perspektíva a közelebbi szélét nagyítja, ne lógjon ki a keretből
+        o.tlX = (o.tlX || 0) + (tX - (o.tlX || 0)) * (1 - Math.exp(-dt * 4));
+        o.tlY = (o.tlY || 0) + (tY - (o.tlY || 0)) * (1 - Math.exp(-dt * 4));
+        rx -= o.tlX; ry += o.tlY;
+      } else if (o.tlX || o.tlY) { o.tlX *= Math.exp(-dt * 4); o.tlY *= Math.exp(-dt * 4); rx -= o.tlX; ry += o.tlY; }
       o.holder.rotation.x = rx; o.holder.rotation.y = ry;
-      o.holder.position.set((it.x + sp + fx) * k, fy * k, -u * Math.sin(rx) * k);
-      let a = ca;
+      o.holder.position.set(((X !== null ? 0 : it.x + sp) + fx) * k, fy * k, -u * Math.sin(rx) * k);
+      // belemerüléskor a többi tartalom elhalványul (csak a kép és körülötte a hullám marad)
+      let a = ca * (it.imm ? 1 : 1 - immE);
       if (it.kind === 'label') {                     // a név: 70%-os fehér, a képe fölé vitt kurzorra kivilágosodik
         const im = it.of, ui = s - im.yc;
         const over = hov && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
         o.hv = (o.hv || 0) + ((over ? 1 : 0) - (o.hv || 0)) * Math.min(1, dt * 9);
-        a = ca * (0.7 + 0.3 * o.hv);
+        a = ca * (0.7 + 0.3 * o.hv) * (1 - immE);
       }
       o.mats.forEach(m => { m.opacity = a; });
     }

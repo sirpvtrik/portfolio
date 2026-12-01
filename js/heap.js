@@ -25,6 +25,12 @@ const HEAP_Z = 0.4;                        // kicsit a kártyák előtt: esés k
 
 let engine = null, bodies = [], cfg = null, spawned = false, acc = 0, a = 0;
 let drag = null, hovered = -1, pageV = 0, ptr = null;
+// Kattintás (koppintás) a halom egy pilljére: az a projekt nyílik meg, a pillből kinőve (project.js). A húzástól az különbözteti
+// meg, hogy alig mozdult és rövid volt. keep: a kiválasztott pill a halom elhalványulása alatt is látszik (abból nő ki)
+let pickFn = null, keep = -1;
+export function onHeapPick(fn) { pickFn = fn; }
+export function heapKeep(i) { keep = i; }
+export const heapDebug = () => ({ v: pageV, vw: cfg && cfg.vw, bodies: bodies.map(b => ({ i: b.plIndex, x: b.position.x, y: b.position.y })) });   // (hibakereséshez)
 
 // cfg: { floor, width, k, vh, vw, pillW } (oldal-pixelben: x a képernyő közepétől, y a lap tetejétől)
 // ha a méretek nem változtak (pl. a Depth csúszka építi újra a kártyákat), a halom marad; átméretezéskor újra lehullanak
@@ -92,7 +98,7 @@ export function heapPointer(kind, e) {
       stiffness: 0.9, damping: 0.2, length: 0,
     });
     M.Composite.add(engine.world, c);
-    drag = { c, b, client: { x: e.clientX, y: e.clientY }, air: b.frictionAir };
+    drag = { c, b, client: { x: e.clientX, y: e.clientY }, air: b.frictionAir, x0: e.clientX, y0: e.clientY, t0: e.timeStamp };
     b.frictionAir = 0.06;
     return true;
   }
@@ -103,7 +109,11 @@ export function heapPointer(kind, e) {
     drag.b.frictionAir = drag.air;
     const v = drag.b.velocity, s = Math.hypot(v.x, v.y), max = 45;             // dobás: túl nagy lendületet nem kap
     if (s > max) M.Body.setVelocity(drag.b, { x: v.x * max / s, y: v.y * max / s });
+    // (az esemény időbélyegével mérve: lassú kockáknál a kezelők később futnak, de a lenyomás és a felengedés ideje pontos)
+    const tap = Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 7 && e.timeStamp - drag.t0 < 380;
+    const picked = drag.b.plIndex;
     drag = null;
+    if (tap && pickFn) pickFn(picked);
     return true;
   }
   return false;
@@ -147,7 +157,7 @@ export function updateHeap(dt, v, on, canSpawn = true) {
   hovered = h;
 
   a = damp(a, on ? 1 : 0, on ? 6 : 12, dt);
-  stack.visible = a > 0.002;
+  stack.visible = a > 0.002 || keep >= 0;
   stack.position.set(0, 0, 0); stack.rotation.set(0, 0, 0); stack.scale.setScalar(1);
   // oldal-pixel → világ (a kamera perspektívája miatt a kicsit előrébb lévő síkon visszaszorozva)
   const k = cfg.k, pc = (camera.position.z - HEAP_Z) / camera.position.z, hs = cfg.pillW * k / PW;
@@ -171,7 +181,7 @@ export function updateHeap(dt, v, on, canSpawn = true) {
     if (want !== b.lf && b.lo < 0.04) b.lf = want;
     pl.lf.rotation.z = b.lf ? Math.PI : 0; pl.lf.material.opacity = b.lo;
     if (pl.img) pl.img.mesh.rotation.z = b.lf ? Math.PI : 0;
-    pl.holder.scale.setScalar(Math.max(0.0001, hs * pc * a * (1 + pl.hv * 0.03)));
+    pl.holder.scale.setScalar(Math.max(0.0001, hs * pc * (b.plIndex === keep ? 1 : a) * (1 + pl.hv * 0.03)));
     pl.spin.rotation.set(0, 0, 0);                  // itt nem forognak: szemből látszanak
     if (pl.img) {                                    // projektkép: hoverre kinyílik, mint a tornyon
       pl.rv = damp(pl.rv, isH ? 1 : 0, isH ? 2.4 : 3.2, dt);

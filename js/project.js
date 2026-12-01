@@ -8,16 +8,16 @@
 // forognak: mindig az a kép van elöl, amelyik a képernyő közepén jár, a többi oldalra, majd a pill mögé kerül (az üveg megtöri).
 // Henger (S.pjMode = 2, js/drum.js): a vízszintes pill a teljes képernyőre nyúlik, a tartalom vízszintes tengelyű hengeren
 // gördül fel lépésenként; itt csak a görgetés (és a lépéshatárra ugrás) meg a nyitás / zárás van.
-import { S, reduced, DETAIL_TEST, PROJECTS, PW, PH, CONTACT } from './config.js';
+import { S, reduced, DETAIL_TEST, PROJECTS, PW, PH, CONTACT, TOWER_Y } from './config.js';
 import { scene, renderer, camera, onLayer, LAYER_BG, LAYER_GLASS, LAYER_TEXT, U, visH, setCameraLift } from './scene.js';
 import { glassVS, glassFS, glassBackFS } from './shaders/glass.js';
 import { roundedRect, stadium, glassSlab, remapUV, bevelOf, faceZ } from './glassgeo.js';
-import { onSelect, restorePills, paletteOf, pills } from './pills.js';
+import { onSelect, restorePills, paletteOf, pills, reselectPill } from './pills.js';
 import { setWavesCentered, setWaveColor } from './waves.js';
 import { damp } from './util.js';
-import { setupHeap, resetHeap, updateHeap, heapPointer, preloadHeap, heapSettled } from './heap.js';
+import { setupHeap, resetHeap, updateHeap, heapPointer, preloadHeap, heapSettled, onHeapPick, heapKeep } from './heap.js';
 import { openContact } from './contact.js';
-import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady } from './drum.js';
+import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut } from './drum.js';
 import { tr, onLang } from './lang.js';
 
 const root = document.getElementById('project');
@@ -249,7 +249,7 @@ function build() {
   const k = visH / L.vh, depth01 = S.depth / 100, d = D;
   group = new THREE.Group(); scene.add(group);
   if (L.pill) { buildPill(k, depth01); loadFonts(d); return; }
-  if (L.drum) { buildDrum(group, L.drum, k, { pillStart, img: pillImg }); loadFonts(d); return; }
+  if (L.drum) { buildDrum(group, L.drum, k, { pillStart, closeTo, img: pillImg }); loadFonts(d); return; }
   cards = L.list.map(c => {
     const draw = c.kind === 'intro' ? drawIntro : c.kind === 'text' ? drawText : null;
     const card = makeCard(c.w, c.h, k, depth01, draw, c.order, !!draw);   // a szöveges kártyák tartalma az üveg elé kerül
@@ -415,7 +415,8 @@ function dispose() {
 }
 
 /* ---------- Nyitás / zárás ---------- */
-function open(i) {
+function open(i, ct = null) {
+  closeTo = ct;
   setWaveColor(paletteOf(i));                                    // a projekt képének árnyalataira (vagy a saját színére) vált, fentről lefelé
   isOpen = true; closing = false; s = 0; vel = 0; openT = 0;
   cur = i; D = PROJECTS[i].detail ? Object.assign({}, DETAIL_TEST, PROJECTS[i].detail) : DETAIL_TEST;
@@ -426,7 +427,7 @@ function open(i) {
   if ((S.pjMode === 1 || S.pjMode === 2) && pills[i]) {
     const h = pills[i].holder, w = new THREE.Vector3();
     h.updateWorldMatrix(true, false); h.getWorldPosition(w);
-    pillStart = { x: w.x, y: w.y, z: w.z, sc: h.scale.x };
+    pillStart = { x: w.x, y: w.y, z: w.z, sc: h.scale.x, rz: h.rotation.z };   // rz: a halomból nyitva a pill dőlése (kinyílva felegyenesedik)
     h.visible = false;
   }
   preloadHeap(); resetHeap();                                     // új projekt: a pillek újra, máshogy hullanak le
@@ -453,6 +454,19 @@ function close() {
   }, reduced ? 0 : (isDrum ? 780 : 450));
 }
 onSelect(open);
+// A lap végén a halom egy pilljére kattintva az a projekt nyílik meg (henger): rövid elhalványulás (a kivezetés szövege, a gomb
+// és a többi pill), közben a kiválasztott pill a helyén marad, és abból nő ki az új projekt teste, felegyenesedve
+let switchTo = -1, switchT = 0, closeTo = null;   // closeTo: a halomból nyitott projekt a torony közepére csukódik vissza
+onHeapPick(i => {
+  if (!isOpen || closing || switchTo >= 0 || i === cur || !L || !L.drum) return;
+  switchTo = i; switchT = 0; heapKeep(i); drumFadeOut();
+});
+function doSwitch() {
+  const i = switchTo; switchTo = -1; heapKeep(-1);
+  dispose();
+  reselectPill(i);                                   // a régi projekt pillje a következő lehulláskor a halomba kerül
+  open(i, { x: 0, y: TOWER_Y, z: 0, sc: 1, rz: 0 }); // visszalépéskor a torony közepére csukódik (oda fordult a torony)
+}
 // Depth csúszka: a kártyák (a galériáé is) újraépülnek az új peremmel, a megjelenés és a görgetés megmarad
 export function requestCardRebuild() {
   if (!group || depthPending || builtDepth === geoKey()) return;
@@ -508,6 +522,9 @@ document.addEventListener('keydown', e => {
   if (step) { vel = clamp(vel + step, -7000, 7000); lastInput = performance.now(); e.preventDefault(); }
 });
 
+// (hibakereséshez: a lap azonnal ide ugrik, a lágy görgetés nélkül; a böngészős tesztek használják)
+export function projectDebugJump(v) { if (L && L.drum) { s = tgt = clamp(v, 0, L.sMax); } }
+
 /* ---------- Kockánkénti frissítés ---------- */
 // dob, mint a pilleknél: középen teljes méret; felfelé/lefelé hátradől, mélyebbre kerül, kisebb lesz
 // (a vízszintes helyzet is a méret arányában húzódik a közép felé → egy sor kártyái egyben kisebbednek, a közük nem nyílik ki)
@@ -536,8 +553,8 @@ function smoothDrum(dt) {
 const touchBtn = document.getElementById('pjTouch');
 if (CONTACT.email) touchBtn.href = 'mailto:' + CONTACT.email;
 touchBtn.addEventListener('click', e => { if (!CONTACT.email) { e.preventDefault(); openContact(); } });
-function placeTouch() {
-  const o = L.drum.outro, y = L.vh / 2 - (s - o.btnYc);                    // a gomb közepe a képernyő tetejétől
+function placeTouch(p) {
+  const o = L.drum.outro, y = L.vh / 2 - (p - o.btnYc);                    // a gomb közepe a képernyő tetejétől
   touchBtn.style.setProperty('--tw', o.btnW + 'px'); touchBtn.style.setProperty('--th', o.btnH + 'px'); touchBtn.style.setProperty('--tf', o.btnFs + 'px');
   touchBtn.style.transform = `translate(${L.vw / 2 - o.btnW / 2}px, ${y - o.btnH / 2}px)`;
   touchBtn.classList.toggle('on', isOpen && !closing && heapSettled() && y > 0 && y < L.vh);
@@ -556,7 +573,14 @@ export function updateProject(dt) {
   if (s < 0) { s = 0; vel = Math.max(0, vel); }
   if (s > L.sMax) { s = L.sMax; vel = Math.min(0, vel); }
   // henger: előbb a tartalom (a nagy szöveg összeáll), a pillek csak utána hullanak le, és ha megnyugodtak, jön a gomb
-  if (L.drum) { updateDrum(dt, s, closing); updateHeap(dt, s, isOpen && !closing, drumOutroReady()); placeTouch(); return; }
+  // (a rögzítéseknél — vízszintes képsor, belemerülés — a lap megáll, a görgetés ott mást mozgat: p a lap helye)
+  if (L.drum) {
+    const p = L.drum.pageOf(s), sw = switchTo >= 0;
+    if (sw && (switchT += dt) > 0.32) { doSwitch(); return; }      // a halomból választott projekt: az elhalványulás után nyílik
+    updateDrum(dt, p, closing, s); updateHeap(dt, p, isOpen && !closing && !sw, drumOutroReady()); placeTouch(p);
+    if (sw) touchBtn.classList.remove('on');
+    return;
+  }
   touchBtn.classList.remove('on');
   if (L.pill) { updateHeap(dt, s, isOpen && !closing); updatePillPage(dt); return; }
   updateHeap(dt, s < L.sG ? s : (s < L.sG + L.spin ? L.sG : s - L.spin), isOpen && !closing);

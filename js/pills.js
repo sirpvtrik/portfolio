@@ -272,6 +272,9 @@ export let mode = 'tower';
 let selected = -1, modeT = 0, onSelectFn = null;
 export function onSelect(fn) { onSelectFn = fn; }
 export const selectedIndex = () => selected;
+// a halomból nyitott projekt: ez lesz a kiválasztott (a többi a halomba kerül), és a torony úgy fordul, hogy visszatéréskor
+// ez a pill álljon középen (oda csukódik vissza a projekt teste)
+export function reselectPill(i) { selected = i; scrollPos = -pills[i].baseY; scrollVel = 0; }
 function selectPill(i) {
   mode = 'leaving'; selected = i; modeT = 0;
   scrollVel = 0; dragging = false; pointerIn = false;

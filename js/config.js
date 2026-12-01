@@ -26,12 +26,16 @@ export const PROJECTS = [
       // bolygók (Patrik EARTH.gif-je ismétlődő MP4-ként), a saját 16:9-es arányukban; a galériában az app-képernyők
       // a képek egymás után, középen, szöveg nélkül (Patrik: „majd ha görgetünk, szépen hullámosan következnek a projektek”);
       // az előző, szövegekkel tagolt változat (row / stagger / align) a git-előzményekben
+      // változatosabb ritmus (Patrik: „nyűgözz le, legyen változatosabb”): ábécé (nagy kép) → pangram: belemerülés (a kép
+      // kitölti a pillt) → БЖЕТ, catalog, bolygók: vízszintes képsor (a lap megáll, a képek jobbról balra úsznak át)
       full: [
         { src: 'assets/projects/kurwa/abc.webp', aspect: 1400 / 788 },
-        { src: 'assets/projects/kurwa/pangram.webp', aspect: 1400 / 788 },
-        { src: 'assets/projects/kurwa/bzet.webp', aspect: 1400 / 788 },
-        { src: 'assets/projects/kurwa/catalog.webp', aspect: 1400 / 788 },
-        { src: 'assets/projects/kurwa/mercury.webp', video: 'assets/projects/kurwa/planets.mp4', loop: true, aspect: 1400 / 788 },
+        { src: 'assets/projects/kurwa/pangram.webp', aspect: 1400 / 788, immerse: true },
+        { strip: [
+          { src: 'assets/projects/kurwa/bzet.webp', aspect: 1400 / 788 },
+          { src: 'assets/projects/kurwa/catalog.webp', aspect: 1400 / 788 },
+          { src: 'assets/projects/kurwa/mercury.webp', video: 'assets/projects/kurwa/planets.mp4', loop: true, aspect: 1400 / 788 },
+        ] },
       ],
       // a Kurwa app három képernyője (Patrik Figma Motion animációi, Figma: LxMYU0FhGSzmjmEcDGi6cu, „Frame 57 / 55 / 56 –
       // animáció”): telefon-arányú videók egy sorban, balról jobbra kicsit egymás után indulnak, és a végükön megállnak
@@ -54,7 +58,8 @@ export const PROJECTS = [
                en: "24 cannabis strains, 24 imaginative names, 24 illustrations – in one pocketbook that's informative(!) and fun at the same time.\n\nA university assignment: 24 illustrations, each in a different style. I added the framework: every image grows out of the imaginative name of a cannabis strain. The result is an easy-to-flip booklet with one illustration and its description on every page." },
       text: '',   // a leírás már az ismertetőben van (a képernyőolvasó ne olvassa kétszer)
       // további nagy képek (henger): a borító után, egyenként, a borítóval azonos méretben (Patrik: a „Használat” oldal)
-      full: ['assets/projects/zsebkonyv/hasznalat.webp'],
+      // (változatosabb ritmus: a „Használat” oldal belemerüléssel, utána a fajtanevek szalagja vezeti fel a galériát)
+      full: [{ src: 'assets/projects/zsebkonyv/hasznalat.webp', aspect: 2000 / 1500, immerse: true, fit: 'cover' }, { marquee: true }],   // fit 'cover': gépen kitölti (a könyv belefér), telefonon pásztáz
       // galéria: kép, vagy { src, video }: a videó akkor játszódik le (egyszer), amikor a kép a helyére ért, és az utolsó
       // kockáján áll meg (az a poszter maga). A 19-es videó visszafelé van kiírva (Patrik: visszafelé fusson, majd álljon meg).
       // name: a fajta neve, a kép alatt jelenik meg (Patrik táblája szerint)
