@@ -145,20 +145,42 @@ export function drumLayout(o) {
   const pins = [];
   const items = [];
   // FÓKUSZ-ELRENDEZÉS (Patrik referenciája: nagy közök, változó képméretek; „mikor közeledünk felé, akkor nagyobbodik …
-  // kicsik a szövegek, és így jobban látszódnának … egyszerre csak egy nagy dolog van”): a nagy képek (borító, full / after)
-  // nyugalomban kisebbek, változó méretben, felváltva balra / jobbra / középre igazítva; ahogy a képernyő közepéhez érnek,
-  // megnőnek a megszokott nagy méretre és középre csúsznak, továbbhaladva visszakicsinyednek. A közöket úgy számoljuk, hogy a
-  // menet közben sem érnek egymásba, és lent már látszik a következő (kicsiben). it.foc: { wr, hr, xr } a nyugalmi méret és hely
-  const FOC = mob ? [{ w: 0.7, s: -1 }, { w: 0.6, s: 1 }, { w: 0.76, s: -0.4 }, { w: 0.62, s: 1 }]
-    : [{ w: 0.5, s: -1 }, { w: 0.34, s: 1 }, { w: 0.42, s: -0.32 }, { w: 0.3, s: 1 }, { w: 0.4, s: -1 }, { w: 0.46, s: 0.42 }];
+  // egyszerre csak egy nagy dolog van”; majd Patrik rajza: a képek egy lágy S-íven „folynak” a képernyőn): a nagy képek
+  // (borító, full / after) lentről kicsiben (a nagy méret ~30%-a) érkeznek, a nagy helyükre úszva megnőnek, és fent kicsiben
+  // távoznak. A fekvő nagy kép oldalra húzódik (Patrik: „húzódjon oldalra akkor is [ha nincs szöveg], játsszunk a
+  // whitespace-ekkel, nem kell mindig középen legyen minden”; a szabad oldalra később szöveg kerülhet), kettesével
+  // ugyanarra az oldalra (B, B, J, J …); az álló középen. Az érkező és a távozó kicsi kép az épp nagy kép túloldalán van
+  // (a rajz szerint), így az út S-ív: pl. lent jobbról jön, balra kilendülve nagy, jobbra felfelé úszik ki. Álló kép
+  // (és telefonon minden) enyhe S-ívben: lent kicsit balról, fent kicsit jobbra. A közöket úgy számoljuk, hogy a menet
+  // közben sem érnek egymásba. it.foc: { wr, hr, S, xin, xout } a kicsi méret, a nagy kép oldala, az érkezés / távozás helye
   const Wfc = mob ? vw - 72 : vw - 170;
+  const FOC_R = mob ? 0.5 : 0.3;                                    // a kicsi méret a nagyhoz
   let focN = 0, lastFoc = null, lastFocIdx = -2;
+  const focL = [];                                                  // a fókusz-képek sorban (a szomszéd: közvetlenül egymás után)
   const eF = u => focE(u, vh);
   const focOf = it => {
-    const P = FOC[focN++ % FOC.length];
-    const wr = Math.min(it.w, P.w * Wfc), hr = wr * it.h / it.w;
-    it.foc = { wr, hr, xr: P.s * (Wfc / 2 - wr / 2) };
+    const land = it.w >= it.h * 1.05;
+    let S = 0;
+    if (land && !mob) {
+      S = [-1, -1, 1, 1][focN++ % 4];
+      const wB = Math.min(it.w, 0.68 * Wfc);                        // a nagy fekvő kép kicsit keskenyebb, hogy oldalra férjen
+      it.h *= wB / it.w; it.w = wB;
+      it.x = S * (Wfc / 2 - wB / 2) * 0.92;
+    }
+    const wr = it.w * FOC_R, hr = it.h * FOC_R;
+    it.foc = { wr, hr, S, xin: 0, xout: 0 };
     return it;
+  };
+  // az érkezés / távozás helye a szomszédok nagy oldalából (a lap végén, a felépítés után)
+  const focPaths = () => {
+    focL.forEach((it, i) => {
+      const F = it.foc, prev = it.adjPrev ? focL[i - 1] : null, next = focL[i + 1] && focL[i + 1].adjPrev ? focL[i + 1] : null;
+      const E = (Wfc / 2 - F.wr / 2) * (mob ? 0.55 : 0.85), dl = Wfc * (mob ? 0.1 : 0.12);
+      const side = n => n && n.foc.S ? -n.foc.S : 0;
+      const sIn = side(prev) || -F.S, sOut = side(next) || -F.S;
+      F.xin = sIn ? sIn * E : -dl;
+      F.xout = sOut ? sOut * E : dl;
+    });
   };
   // két egymást követő fókusz-kép középpontjainak távolsága: a legkisebb, amelynél az átmenet minden pontján marad köztük hely
   const focD = (A, B) => {
@@ -175,9 +197,10 @@ export function drumLayout(o) {
   // fókusz-kép hozzáadása: ha közvetlenül egy másik fókusz-kép után jön, a távolságot a focD adja (a köz elmarad)
   const addFoc = it => {
     focOf(it);
-    if (lastFoc && lastFocIdx === items.length - 1) { it.yc = lastFoc.yc + focD(lastFoc, it); items.push(it); y = it.yc + it.h / 2; }
+    if (lastFoc && lastFocIdx === items.length - 1) { it.yc = lastFoc.yc + focD(lastFoc, it); it.adjPrev = true; items.push(it); y = it.yc + it.h / 2; }
     else add(it, it.h);
-    lastFoc = it; lastFocIdx = items.length - 1;
+    lastFoc = it; lastFocIdx = items.length - 1; focL.push(it);
+    return it;
   };
   // a leírás kezdetben a képernyő alján (széthúzva), felfelé jövet áll össze
   const sW = mob ? vw - 84 : Math.max(dW + 24, vw - 160);                      // a szélén ne érjen bele az üveg lencséjébe
@@ -267,7 +290,7 @@ export function drumLayout(o) {
     y = top + tot + G;
   };
   if (!mob && chapters.length) sheet();
-  if (cover) { addFoc({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }); edges(-cvW / 2, cvW / 2); gap(Gi); }
+  if (cover) { const c0 = addFoc({ kind: 'img', w: cvW, h: cvH, x: 0, src: cover, radius, big: true }); edges(c0.x - c0.w / 2, c0.x + c0.w / 2); gap(Gi); }
   // MAGAZIN-FEJEZETEK (detail.chapters / chaptersAfter: { layout, head, text, media }): szám, nagy címsor, rövid szöveg és
   // a képek a rácson, fejezetenként más elrendezésben:
   //  'L' szöveg balra (4 hasáb), kép jobbra (7)    'R' kép balra (7), szöveg jobbra (4)
@@ -358,7 +381,7 @@ export function drumLayout(o) {
     if (sz === 'left' || sz === 'right') { w *= 0.62; h *= 0.62; x = (sz === 'right' ? 1 : -1) * (cvW - w) / 2; }
     const bi = { kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true };
     if (!sz) addFoc(bi); else add(bi, h);
-    edges(x - w / 2, x + w / 2);
+    edges(bi.x - bi.w / 2, bi.x + bi.w / 2);
     prevText = false;
   };
   // VÍZSZINTES KÉPSOR ({ strip: [kép, …] }): a sor közepe a képernyő közepére ér, ott a lap megáll (rögzítés), és a görgetés
@@ -549,6 +572,7 @@ export function drumLayout(o) {
   const pillW = Math.min(PW / k, mob ? vw / 2.35 : 900 / 3.3);
   // Lap-térkép: a görgetés (s) → a lap helye (p). A rögzítéseknél a lap megáll, a görgetés ott mást mozgat; az átmenet lágy
   // (pZ hosszon a lap lelassul, közben a rögzített mozgás felgyorsul, és fordítva), nem törik meg a mozgás.
+  focPaths();
   const pZ = vh * 0.22;
   let acc = 0;
   pins.forEach(pn => { pn.sAt = pn.at + acc; acc += pn.len; });
@@ -1292,7 +1316,7 @@ function placeOnPath(o, u, k, B = 0, X = null, sc = null, fl = 0, Bh = 0) {
   if (Math.abs(u - o.lastU) < 0.05 && Math.abs(B - (o.lastB || 0)) < 0.05 && (X === null || Math.abs(X - o.lastX) < 0.05) &&
     sx === o.lastSx && sy === o.lastSy && fl === o.lastFl && Math.abs(Bh - (o.lastBh || 0)) < 0.05) return;
   o.lastU = u; o.lastB = B; o.lastX = X; o.lastSx = sx; o.lastSy = sy; o.lastFl = fl; o.lastBh = Bh;
-  const p = o.geo.attributes.position.array, q = o.base, W = DL.vw, vh = DL.vh, X0 = o.it.x;
+  const p = o.geo.attributes.position.array, q = o.base, W = DL.vw, vh = DL.vh, X0 = o.xNow !== undefined ? o.xNow : o.it.x;
   // az x-et csak a vízszintes pályán futó és a méretezett elemeknél írjuk: a szavas szövegek (rectWord) maguk írják a szavak
   // x-ét a geometriába (az o.base-ben csak az y-juk friss)
   const own = X !== null || sc !== null;
@@ -1529,7 +1553,8 @@ export function updateDrum(dt, s, closing, sRaw = s) {
     // a kicsi kép halványabb (mint a referencián: sötétből világosodik ki)
     if (it.foc) {
       const F = it.foc, e = reduced ? 1 : focE(uD, vh);
-      iw = lerp(F.wr, it.w, e); ih = lerp(F.hr, it.h, e); xNow = lerp(F.xr, it.x, e);
+      // az S-ív: lent az érkezés helyéről (xin), fent a távozáséra (xout) úszik, a nagy helyén (it.x) a görbe lapos (sima)
+      iw = lerp(F.wr, it.w, e); ih = lerp(F.hr, it.h, e); xNow = lerp(uD < 0 ? F.xin : F.xout, it.x, e);
       scI = [iw / it.w, ih / it.h]; focA = 0.45 + 0.55 * e;
     } else if (it.strip !== undefined && !reduced) {
       // a vízszintes képsor is így érkezik: lentről kisebben (62%), halványabban, és ahogy a közepére ér, fokozatosan megnő
@@ -1583,6 +1608,7 @@ export function updateDrum(dt, s, closing, sRaw = s) {
           if (X === null) it.flS = st * ih / 2;
         }
       }
+      if (it.foc) o.xNow = xNow;                    // a görgetés-hajlítás a kép mostani vízszintes helyével számol
       placeOnPath(o, ur, k, it.kind === 'title' || it.kind === 'desc' ? bendT : bendB, X, scI, flI, Bh);
       // a galéria-sor alulról szélesebb közzel jön, középre érve beáll (a név a képével együtt mozdul)
       // (Patrik: gyorsabban zárjanak össze, és legyen sima: a zárás már a közép alatt ~0,2 képernyőnyire befejeződik,
