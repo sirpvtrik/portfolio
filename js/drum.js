@@ -166,13 +166,19 @@ export function drumLayout(o) {
     const land = it.w >= it.h * 1.05;
     let S = 0;
     if (land && !mob) {
-      S = [-1, -1, 1][focN++ % 3];                                   // Patrik: „balra bemegy, majd jobbra fel … egyszer lehet jobb oldalt is, ha kiadja az ütemet”
+      // szigorúan váltakozva: bal, jobb, bal, jobb … (Patrik: „a bal-jobb ütemet tartsuk, … van, amikor kétszer jön a bal
+      // oldal”; előtte B, B, J)
+      S = [-1, 1][focN++ % 2];
       const wB = Math.min(it.w, 0.68 * Wfc);                        // a nagy fekvő kép kicsit keskenyebb, hogy oldalra férjen
       it.h *= wB / it.w; it.w = wB;
       it.x = S * (Wfc / 2 - wB / 2) * 0.92;
+    } else if (!land && !mob && it.side) {
+      // a telefonképernyők a megadott helyen: bal, közép, jobb (Patrik: „az app jöjjön úgy, hogy bal, közép, jobb”)
+      S = it.side;
+      it.x = S * (Wfc / 2 - it.w / 2) * 0.6;
     }
     const wr = it.w * FOC_R, hr = it.h * FOC_R;
-    it.foc = { wr, hr, S, xin: 0, xout: 0 };
+    it.foc = { wr, hr, S, land, xin: 0, xout: 0 };
     return it;
   };
   // az érkezés helye (Patrik rajza): a fekvő kép a nagy oldalának túloldaláról érkezik (balra nagy: lent jobbról jön, és
@@ -181,7 +187,8 @@ export function drumLayout(o) {
   // kisebb, ha felfelé ér”: előtte a távozó kép a túloldalra úszott ki, közben az érkező a másik irányba, és keresztezték egymást)
   const focPaths = () => {
     focL.forEach(it => {
-      const F = it.foc, E = (Wfc / 2 - F.wr / 2) * (mob ? 0.55 : 0.85), dl = Wfc * (mob ? 0.1 : 0.12);
+      // (az álló kép kisebb úton jön oldalról: a kicsi telefonképernyő a túlsó szélről túl nagyot lendülne)
+      const F = it.foc, E = (Wfc / 2 - F.wr / 2) * (mob ? 0.55 : F.land ? 0.85 : 0.45), dl = Wfc * (mob ? 0.1 : 0.12);
       F.xin = F.S ? -F.S * E : -dl;
       F.xout = it.x;
     });
@@ -383,7 +390,7 @@ export function drumLayout(o) {
     let w = cvW, h = a ? cvW / a : cvH, x = 0;
     if (h > capH) { h = capH; w = a ? h * a : cvW * h / cvH; }
     if (sz === 'left' || sz === 'right') { w *= 0.62; h *= 0.62; x = (sz === 'right' ? 1 : -1) * (cvW - w) / 2; }
-    const bi = { kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true };
+    const bi = { kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true, side: g && g.side };
     if (!sz) addFoc(bi); else add(bi, h);
     if (g && g.round) bi.radius = bi.w * g.round;                                // telefonképernyő: a sarokív a szélesség arányában
     edges(bi.x - bi.w / 2, bi.x + bi.w / 2);
@@ -508,7 +515,7 @@ export function drumLayout(o) {
   // a nagy képek közé fűzve, középen, enyhe S-ívben (Patrik második rajza: „a mobilos projektek mehetnek úgy, mint a második
   // rajzon”); PHONE_FLOW = false: a régi sor
   const phoneFlow = PHONE_FLOW && gallery.length && gallery.every(g => g && g.round);
-  if (phoneFlow) gallery.forEach((g, j) => { if (j) gap(Gi); big(g); });
+  if (phoneFlow) gallery.forEach((g, j) => { if (j) gap(Gi); big(Object.assign({}, g, { side: [-1, 0, 1][j % 3] })); });
   const gal = phoneFlow ? [] : gallery;
   const named = gal.some(g => g && g.name);
   const ns = mob ? 12 : Math.max(11, 14 * f), nGap = mob ? 10 : Math.max(8, 12 * f), nH = ns * 1.5;
