@@ -17,7 +17,7 @@ import { setWavesCentered, setWaveColor } from './waves.js';
 import { damp } from './util.js';
 import { setupHeap, resetHeap, updateHeap, heapPointer, preloadHeap, heapSettled, onHeapPick, heapKeep } from './heap.js';
 import { openContact } from './contact.js';
-import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut, drumInStrip } from './drum.js';
+import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut, drumInStrip, drumTap } from './drum.js';
 import { tr, onLang } from './lang.js';
 
 const root = document.getElementById('project');
@@ -494,7 +494,12 @@ input.addEventListener('wheel', e => {
   vel = clamp(vel + e.deltaY * k * 5, -7000, 7000);
   lastInput = performance.now();
 }, { passive: false });
+let tapX = 0, tapY = 0;                               // a koppintás helye (a kipróbáló mezőhöz: rákattintva fókuszt kap)
+input.addEventListener('click', e => {
+  if (L && L.drum && Math.hypot(e.clientX - tapX, e.clientY - tapY) < 8) drumTap(e.clientX, e.clientY);
+});
 input.addEventListener('pointerdown', e => {
+  tapX = e.clientX; tapY = e.clientY;
   try { input.setPointerCapture(e.pointerId); } catch (_) {}
   if (heapPointer('down', e)) { vel = 0; return; }            // pillre esett: azt húzzuk, nem a lapot
   dragging = true; dragY = e.clientY; dragX = e.clientX; dragT = performance.now(); vel = 0; tgt = s;

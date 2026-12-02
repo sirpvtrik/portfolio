@@ -13,6 +13,7 @@ import { onLayer, LAYER_BG, LAYER_GLASS, U, camera, renderer } from './scene.js'
 import { cursorHead } from './cursor.js';
 import { setWaveFrame, setWaveBoost } from './waves.js';
 import { tr } from './lang.js';
+import { KURWA_TYPE } from './kurwatype.js';
 import { glassVS, glassFS, glassBackFS } from './shaders/glass.js';
 import { pillImageVS, pillImageFS } from './shaders/pillimage.js';
 import { stadium, glassSlab, faceZ } from './glassgeo.js';
@@ -424,6 +425,14 @@ export function drumLayout(o) {
   // bevárhatják egymást”): az első (bal) a megszokott fókusz-láncban érkezik, és a sor helyén a lap megáll (rögzítés, 'phones');
   // a görgetés ott egymás után hozza fel alulról a következőket a saját helyükre (közép, majd jobb), mindegyik a fókusz-görbe
   // szerint nő; a rögzítés végén a lap megy tovább, és a sor együtt távozik (a helyén kicsinyedve). Telefonon egyenként, középen.
+  // kipróbáló mező (Patrik: „tegyünk egy mezőt, ahol ki lehet próbálni”; a pangram után): nagy, középre zárt sor(ok) a Kurwa
+  // betűivel, fölötte kis felirat, alatta hajszálvonal; legfeljebb 3 sor (hosszabb szövegnél kisebb betű)
+  const testerItem = g => {
+    const TS = mob ? 30 : Math.max(40, 80 * f), LS = mob ? 11 : Math.max(11, 13 * f), TW = mob ? vw - 72 : Math.min(cvW, vw - 200);
+    const h = LS * 2.6 + TS * 1.12 * 3 + TS * 0.35;
+    add({ kind: 'tester', w: TW, h, x: 0, ts: TS, ls: LS, text: tr(g.text) || 'Kurwa' }, h);
+    prevText = false;
+  };
   const phoneRow = gs => {
     const asp = gs.map(q => (q && q.aspect) || 0.46), gp = Math.max(28, 36 * f);
     let h = capH;
@@ -543,6 +552,7 @@ export function drumLayout(o) {
   for (let i = 0; i < (chapters.length ? 0 : full.length); i++) {
     const g = full[i], g2 = full[i + 1];
     if (!mob && g && g.pair && g2 && !g2.text) { pair(g, g2); i++; }
+    else if (g && g.tester) testerItem(g.tester);
     else if (g && g.strip) { if (STRIP_FLOW) g.strip.forEach((q, j) => { if (j) gap(Gi); big(q); }); else strip(g.strip); }
     else if (g && g.immerse && !g.video) immerse(g);
     else if (g && g.marquee) marquee(Array.isArray(g.marquee) ? g.marquee : gallery.filter(q => q && q.name).map(q => q.name));
@@ -708,6 +718,118 @@ function drawMq(g, it, q) {
   g.fillStyle = 'rgba(242,242,242,0.55)';
   g.beginPath(); g.arc((2 * it.gM + it.tw + it.dot) * q, H / 2, it.dot * q, 0, Math.PI * 2); g.fill();
 }
+// KIPRÓBÁLÓ MEZŐ (Patrik: „tegyünk egy mezőt, ahol ki lehet próbálni … úgy tedd be, hogy ne lehessen lelopni”): a Kurwa
+// betűi nem betűfájlból jönnek (azt bárki letölthetné), hanem egy előre kirajzolt betűkészlet-képből (type.webp, 160 px-es
+// em), a méretek, az alávágás (GPOS kern) és a betűkötések (fi, ft, tt) a js/kurwatype.js-ben. A szöveget egy rejtett
+// <input> fogadja (rákattintva / rákoppintva kap fókuszt), a vásznon a képből rakjuk össze; a hiányzó karakter Nohemiben.
+let ktImg = null;
+const TST = { text: '', def: '', focus: false, caret: true, blinkT: 0, input: null, o: null, rect: null };
+const KT_G = KURWA_TYPE.glyphs, KT_K = KURWA_TYPE.kern, KT_L = new Set(KURWA_TYPE.lig);
+function ktRun(text, size) {                     // egy szövegdarab betűi (helyükkel) és szélessége, a megadott betűméretben
+  const sc = size / KURWA_TYPE.em, ch = [...text], out = [];
+  let x = 0, prev = null;
+  for (let i = 0; i < ch.length; i++) {
+    let key = ch[i];
+    if (i + 1 < ch.length && KT_L.has(ch[i] + ch[i + 1]) && KT_G[ch[i] + ch[i + 1]]) { key = ch[i] + ch[i + 1]; i++; }
+    const gl = KT_G[key];
+    if (gl) {
+      if (prev) x += (KT_K[prev + '\u0001' + key] || 0) * sc;
+      out.push({ key, x, gl }); x += gl[6] * sc; prev = key;
+    } else {                                     // nincs ilyen betű a Kurwában: Nohemiben
+      measure.font = `500 ${size}px ${FONT}`;
+      const w = measure.measureText(key).width;
+      out.push({ key, x, fb: true, w }); x += w; prev = null;
+    }
+  }
+  return { gs: out, w: x };
+}
+function ktLines(text, size, maxW) {              // szavanként tördelve (a túl hosszú szót betűnként)
+  const lines = [], sp = ktRun(' ', size).w;
+  let cur = '', cw = 0;
+  for (const word of text.split(' ')) {
+    const ww = ktRun(word, size).w;
+    if (cur && cw + sp + ww > maxW) { lines.push(cur); cur = ''; cw = 0; }
+    if (!cur && ww > maxW) {
+      let part = '';
+      for (const c of word) { if (part && ktRun(part + c, size).w > maxW) { lines.push(part); part = ''; } part += c; }
+      cur = part; cw = ktRun(part, size).w; continue;
+    }
+    cur = cur ? cur + ' ' + word : word; cw = ktRun(cur, size).w;
+  }
+  lines.push(cur);
+  return lines;
+}
+function drawTester(g, it, q) {
+  const W = it.w * q, H = it.h * q, top = it.ls * 2.6, bot = it.h - it.ts * 0.35;
+  // felirat fent, középen (Nohemi, kicsi, halvány), és egy hajszálvonal alul: ez egy beviteli mező
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+  g.font = `400 ${it.ls * q}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = (0.08 * it.ls * q) + 'px';
+  g.fillStyle = `rgba(242,242,242,${TST.focus ? 0.8 : 0.55})`;
+  g.fillText(tr({ hu: 'PRÓBÁLD KI · ÍRJ BELE', en: 'TRY IT · TYPE HERE' }), W / 2, it.ls * 1.2 * q);
+  if ('letterSpacing' in g) g.letterSpacing = '0px';
+  g.fillStyle = `rgba(242,242,242,${TST.focus ? 0.45 : 0.18})`;
+  g.fillRect(W * 0.18, H - Math.max(1, q), W * 0.64, Math.max(1, q));
+  if (!ktImg || !ktImg.naturalWidth) return;
+  // a betűméret: legfeljebb 3 sor férjen el (hosszabb szövegnél kisebb lesz)
+  const txt = TST.text;
+  let size = it.ts, lines = ktLines(txt, size, it.w * 0.96);
+  for (let n = 0; n < 12 && lines.length > 3; n++) { size *= 0.9; lines = ktLines(txt, size, it.w * 0.96); }
+  const lh = size * 1.12, sc = size / KURWA_TYPE.em, cap = KURWA_TYPE.cap * sc;
+  const y0 = top + ((bot - top) - lines.length * lh) / 2;
+  let cx = W / 2, cy = 0;
+  lines.forEach((l, li) => {
+    const run = ktRun(l, size), x0 = (it.w - run.w) / 2, base = y0 + li * lh + lh / 2 + cap / 2;
+    run.gs.forEach(gq => {
+      if (gq.fb) {
+        g.textAlign = 'left'; g.font = `500 ${size * q}px ${FONT}`; g.fillStyle = '#f2f2f2';
+        g.fillText(gq.key, (x0 + gq.x) * q, base * q); return;
+      }
+      const [ax, ay, aw, ah, ox, oy] = gq.gl;
+      if (aw > 0) g.drawImage(ktImg, ax, ay, aw, ah, (x0 + gq.x + ox * sc) * q, (base + oy * sc) * q, aw * sc * q, ah * sc * q);
+    });
+    if (li === lines.length - 1) { cx = (x0 + run.w) * q; cy = base * q; }
+  });
+  if (TST.focus && TST.caret) {                   // villogó kurzor a szöveg végén
+    g.fillStyle = 'rgba(242,242,242,0.9)';
+    g.fillRect(cx + size * 0.06 * q, cy - cap * 1.1 * q, Math.max(1.5, size * 0.045) * q, cap * 1.3 * q);
+  }
+}
+function testerInput(o) {
+  if (!ktImg) { ktImg = new Image(); ktImg.decoding = 'async'; ktImg.src = 'assets/projects/kurwa/type.webp'; }
+  ktImg.addEventListener('load', () => { if (TST.o) TST.o.redraw(); }, { once: true });
+  const el = document.createElement('input');
+  el.type = 'text'; el.maxLength = 64; el.autocomplete = 'off'; el.spellcheck = false;
+  el.setAttribute('autocapitalize', 'off'); el.setAttribute('autocorrect', 'off'); el.setAttribute('enterkeyhint', 'done');
+  el.setAttribute('aria-label', tr({ hu: 'A Kurwa betűtípus kipróbálása', en: 'Try the Kurwa typeface' }));
+  // láthatatlan, de fókuszálható (telefonon így jön fel a billentyűzet); 16 px, hogy iOS-en ne nagyítson rá
+  el.style.cssText = 'position:fixed;left:50%;top:40%;width:2px;height:2px;opacity:0.01;font-size:16px;border:0;padding:0;' +
+    'margin:0;background:transparent;color:transparent;caret-color:transparent;pointer-events:none;z-index:-1';
+  el.value = TST.text;
+  const re = () => { TST.caret = true; TST.blinkT = 0; o.redraw(); };
+  el.addEventListener('input', () => { TST.text = el.value; re(); });
+  el.addEventListener('focus', () => { TST.focus = true; re(); });
+  el.addEventListener('blur', () => {
+    TST.focus = false;
+    if (!TST.text.trim()) { TST.text = el.value = TST.def; }   // üresen hagyva visszajön a mintaszöveg
+    re();
+  });
+  // a billentyűk ne görgessék a lapot és ne zárják be a projektet: Esc / Enter csak kilép a mezőből
+  el.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); el.blur(); }
+  });
+  document.body.appendChild(el);
+  TST.input = el; TST.o = o;
+}
+// koppintás / kattintás a projekt-oldalon (project.js): ha a kipróbáló mezőre esett, fókuszba kerül
+export function drumTap(x, y) {
+  const r = TST.rect;
+  if (!r || !TST.input || Math.abs(x - r.cx) > r.w / 2 + 12 || Math.abs(y - r.cy) > r.h / 2 + 12) return false;
+  TST.input.focus({ preventScroll: true });
+  const n = TST.input.value.length; try { TST.input.setSelectionRange(n, n); } catch (_) {}
+  return true;
+}
+export const drumTesterRect = () => TST.rect;
 function drawLabel(g, it, q) {
   g.textAlign = it.center ? 'center' : 'left'; g.textBaseline = 'middle';
   g.font = `400 ${it.size * q}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = (0.06 * it.size * q) + 'px';
@@ -1260,8 +1382,9 @@ function makeItem(it, k) {
     if (it.kind === 'img') imageDrawer(it, () => { tex.needsUpdate = true; })(g, q);
     else {
       o.p = it.spread ? 0 : 1;
-      const draw = { title: drawTitle, label: drawLabel, word: drawWord, sheet: drawSheet, num: drawNum, mq: drawMq }[it.kind] || drawDesc;
+      const draw = { title: drawTitle, label: drawLabel, word: drawWord, sheet: drawSheet, num: drawNum, mq: drawMq, tester: drawTester }[it.kind] || drawDesc;
       o.redraw = () => { g.clearRect(0, 0, cv.width, cv.height); draw(g, it, q, o.p); tex.needsUpdate = true; };
+      if (it.kind === 'tester') { TST.def = TST.text = it.text; testerInput(o); }
       o.redraw();
     }
     const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
@@ -1656,6 +1779,7 @@ export function updateDrum(dt, s, closing, sRaw = s) {
       o.bias.rr.value.set(iw, ih, lerp(it.radius, DL.mob ? 18 : 28, eI));
       o.bias.asp.value = iw / ih;
     }
+    if (it.kind === 'tester') TST.rect = null;
     const vis = Math.abs(uD) - ih / 2 < lim && (X === null || Math.abs(X) - iw / 2 < DL.Lx + 20) && ca > 0.002;
     o.holder.visible = vis;
     if (vis) {
@@ -1683,6 +1807,10 @@ export function updateDrum(dt, s, closing, sRaw = s) {
         }
       }
       if (it.foc) o.xNow = xNow;                    // a görgetés-hajlítás a kép mostani vízszintes helyével számol
+      if (it.kind === 'tester') {                   // a kipróbáló mező helye a képernyőn (koppintáshoz), és a villogó kurzor
+        TST.rect = Math.abs(ur) < DL.A + it.h / 2 && ca > 0.5 ? { cx: DL.vw / 2 + xNow, cy: DL.vh / 2 - ur, w: it.w, h: it.h } : null;
+        if (TST.focus && (TST.blinkT += dt) > 0.53) { TST.blinkT = 0; TST.caret = !TST.caret; o.redraw(); }
+      }
       placeOnPath(o, ur, k, it.kind === 'title' || it.kind === 'desc' ? bendT : bendB, X, scI, flI, Bh);
       // a galéria-sor alulról szélesebb közzel jön, középre érve beáll (a név a képével együtt mozdul)
       // (Patrik: gyorsabban zárjanak össze, és legyen sima: a zárás már a közép alatt ~0,2 képernyőnyire befejeződik,
@@ -1809,4 +1937,6 @@ export function disposeDrum() {
   if (body) { body.geo.dispose(); body.mat.dispose(); body.bmat.dispose(); if (body.tint) { body.tint.mesh.geometry.dispose(); body.tint.mat.dispose(); } }
   items = []; body = null; DL = null; group = null;
   setWaveFrame(null); setWaveBoost(1);
+  if (TST.input) { TST.input.blur(); TST.input.remove(); }
+  TST.input = TST.o = TST.rect = null; TST.focus = false;
 }
