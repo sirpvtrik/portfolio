@@ -97,7 +97,11 @@ function flo(F, v, dt, L, w, M) {
 // felúszik, majd ahogy gördül tovább, megy lentébb a mérete, és alul pedig már jön a következő kép, ami szépen lassan jön,
 // növekszik”; előtte a közép körüli ~0,4 képernyőnyin, kettős lágyítással nőtt meg (közben oldalról középre csúszott és
 // kivilágosodott), ettől hatott hirtelennek. u: a kép helye a képernyő közepéhez (px; negatív = lent)
+// FOC_EXIT_SHRINK = false: felfelé már nem kicsinyedik, teljes méretben gördül ki (Patrik: „amikor megy ki a képből, lehet
+// nem kéne összemenjen, simán csak kigörgetjük”; true: a közép fölött ~0,5 képernyőnyi úton visszakicsinyedik)
+const FOC_EXIT_SHRINK = false;
 function focE(u, vh) {
+  if (u >= 0 && !FOC_EXIT_SHRINK) return 1;
   const t = u < 0 ? clamp((-u - vh * 0.06) / (vh * 0.79), 0, 1) : clamp((u - vh * 0.06) / (vh * 0.44), 0, 1);
   return 1 - t * t * (3 - 2 * t);
 }
