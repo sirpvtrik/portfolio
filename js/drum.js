@@ -162,7 +162,7 @@ export function drumLayout(o) {
   };
   // két egymást követő fókusz-kép középpontjainak távolsága: a legkisebb, amelynél az átmenet minden pontján marad köztük hely
   const focD = (A, B) => {
-    const gmin = mob ? 22 : Math.max(28, vh * 0.05), hh = (it, u) => lerp(it.foc.hr, it.h, eF(u)) / 2;
+    const gmin = mob ? Math.max(40, vh * 0.06) : Math.max(64, vh * 0.12), hh = (it, u) => lerp(it.foc.hr, it.h, eF(u)) / 2;   // (előtte 5%: „nagyon közel vannak”)
     let D = (A.foc.hr + B.foc.hr) / 2 + gmin;
     for (let n = 0; n < 600; n++) {
       let ok = true;
@@ -195,7 +195,9 @@ export function drumLayout(o) {
   // ahol nincs köztük szöveg, a képek is annyira vannak egymástól, mint a szöveg és a kép (Gt; Patrik: „ahol nincsenek
   // szövegek, ott a képek sokkal közelebb lehetnek egymáshoz”, „az a táv legyen, mint a szöveg és a képek fölött”;
   // előtte G, ~0,12 képernyő)
-  const Gi = Gt;
+  // A fókusz-elrendezéssel újra nagyobb (Patrik: „a gapek nagyon közel vannak egymáshoz”; a referencián nagy közök vannak):
+  // a nagy képek, a képsor és a galéria előtt / után a képernyő ~14%-a (telefonon 7%-a)
+  const Gi = mob ? Math.max(48, vh * 0.07) : Math.max(72, vh * 0.14);
   let lastGap = 0;
   const gap = v => { y += v; lastGap = v; };
   const CWd = vw - 170, sideW = CWd * 0.56, colT = CWd * 0.38;                    // a változatos elrendezés sávja, kép, szöveg-oszlop
@@ -807,7 +809,7 @@ function makeItem(it, k) {
     v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
     v.src = it.video;
     // a DOM-ban (láthatatlanul) tartjuk: a leválasztott videót némely böngésző nem játssza le, vagy nem ad új kockát
-    v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:-1';
+    v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1';   // (opacity 0: némely böngésző láthatatlannak veszi, és megállítja)
     v.setAttribute('aria-hidden', 'true');
     document.body.appendChild(v);
     const vt = new THREE.VideoTexture(v);
@@ -1670,14 +1672,20 @@ export function updateDrum(dt, s, closing, sRaw = s) {
       o.mats.forEach(m => { m.opacity = a; });
     }
     if (o.video) {                                   // a közepéhez ért → egyszer lejátszódik; ha messze elment, vissza az elejére
-      const v = o.video, here = Math.abs(u) < vh * 0.22;
+      const v = o.video, here = Math.abs(u) < vh * 0.3;
       const now = performance.now();
       // delay: egy sorban egymás után indulnak (pl. a Kurwa három képernyője balról jobbra)
       if (!here) o.hereAt = 0; else if (!o.hereAt) o.hereAt = now;
       if (here && !o.played && !closing && now > (o.retryAt || 0) && now - o.hereAt >= (it.delay || 0) * 1000) {
-        o.played = true; try { v.currentTime = 0; } catch (_) {}
+        o.played = true; o.playAt = now; try { v.currentTime = 0; } catch (_) {}
         const pr = v.play();
         if (pr && pr.catch) pr.catch(() => { o.played = false; o.retryAt = performance.now() + 400; });   // nem indult: kicsit később újra
+      }
+      // Patrik: „az alkalmazásos videó le se játszódik”: ha a böngésző (pl. energiatakarékosan) a lejátszás kérése után
+      // megállította, vagy el sem indult, és a videó nem ért a végére, újrakérjük (legfeljebb 1 mp-enként)
+      if (o.played && here && !closing && v.paused && !v.ended && now - (o.playAt || 0) > 1000) {
+        o.playAt = now;
+        const pr = v.play(); if (pr && pr.catch) pr.catch(() => {});
       }
       if (o.played && Math.abs(u) > vh * 1.1) { o.played = false; v.pause(); try { v.currentTime = 0; } catch (_) {} }
       // (nem frissítjük kockánként: a three.js VideoTexture-je csak akkor tölt fel, ha a videó tényleg új képkockát adott
