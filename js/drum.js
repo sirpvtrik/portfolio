@@ -190,6 +190,7 @@ export function drumLayout(o) {
       // (az álló kép kisebb úton jön oldalról: a kicsi telefonképernyő a túlsó szélről túl nagyot lendülne)
       const F = it.foc, E = (Wfc / 2 - F.wr / 2) * (mob ? 0.55 : F.land ? 0.85 : 0.45), dl = Wfc * (mob ? 0.1 : 0.12);
       F.xin = F.S ? -F.S * E : -dl;
+      if (it.prow !== undefined) F.xin = it.x + Math.sign(it.x) * it.w * 0.15;   // a sor kártyái a saját helyük alól (kicsit kívülről)
       F.xout = it.x;
     });
   };
@@ -400,6 +401,29 @@ export function drumLayout(o) {
   // vízszintesen viszi a képeket jobbról balra; a test bal / jobb szélénél a pálya felénk hajlik (mint fent és lent), így a
   // képek a széleken kiszélesedve, „szétnyílva” jönnek be és mennek ki. Az első kép a nagy képek bal széléhez igazodik, a
   // végén az utolsó a jobb széléhez; utána a lap megy tovább. A képek egyforma magasak, a saját arányukban.
+  // Telefonképernyők egy sorban, egymást bevárva (gépen; Patrik: „az app jöjjön úgy, hogy bal, közép, jobb”, majd „itt a képek
+  // bevárhatják egymást”): az első (bal) a megszokott fókusz-láncban érkezik, és a sor helyén a lap megáll (rögzítés, 'phones');
+  // a görgetés ott egymás után hozza fel alulról a következőket a saját helyükre (közép, majd jobb), mindegyik a fókusz-görbe
+  // szerint nő; a rögzítés végén a lap megy tovább, és a sor együtt távozik (a helyén kicsinyedve). Telefonon egyenként, középen.
+  const phoneRow = gs => {
+    const asp = gs.map(q => (q && q.aspect) || 0.46), gp = Math.max(28, 36 * f);
+    let h = capH;
+    const tot = () => asp.reduce((a2, b2) => a2 + b2 * h, 0) + gp * (gs.length - 1);
+    if (tot() > Wfc * 0.92) h *= Wfc * 0.92 / tot();
+    const T = tot(), pr = pins.length;
+    let x = -T / 2;
+    const cards = gs.map((g, j) => {
+      const w = asp[j] * h, c = { kind: 'img', w, h, x: x + w / 2, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop),
+        radius: g && g.round ? w * g.round : radius, big: true, prow: pr, pj: j, pn: gs.length };
+      x += w + gp;
+      return c;
+    });
+    addFoc(cards[0]);
+    cards.slice(1).forEach(c => { focOf(c); c.yc = cards[0].yc; items.push(c); focL.push(c); });
+    y = cards[0].yc + h / 2;
+    pins.push({ at: cards[0].yc, len: reduced || gs.length < 2 ? 0 : vh * 1.0, kind: 'phones' });
+    prevText = false;
+  };
   const strip = gs => {
     const asp = gs.map(q => (q && q.aspect) || cvW / cvH);
     const hS = mob ? Math.min(vh * 0.4, (vw - 72) / Math.max(...asp)) : Math.min(capH, vh * 0.56);
@@ -515,7 +539,7 @@ export function drumLayout(o) {
   // a nagy képek közé fűzve, középen, enyhe S-ívben (Patrik második rajza: „a mobilos projektek mehetnek úgy, mint a második
   // rajzon”); PHONE_FLOW = false: a régi sor
   const phoneFlow = PHONE_FLOW && gallery.length && gallery.every(g => g && g.round);
-  if (phoneFlow) gallery.forEach((g, j) => { if (j) gap(Gi); big(Object.assign({}, g, { side: [-1, 0, 1][j % 3] })); });
+  if (phoneFlow) { if (!mob) phoneRow(gallery); else gallery.forEach((g, j) => { if (j) gap(Gi); big(g); }); }
   const gal = phoneFlow ? [] : gallery;
   const named = gal.some(g => g && g.name);
   const ns = mob ? 12 : Math.max(11, 14 * f), nGap = mob ? 10 : Math.max(8, 12 * f), nH = ns * 1.5;
@@ -1488,6 +1512,11 @@ export function updateDrum(dt, s, closing, sRaw = s) {
         uD = u + F.d; flV = v + F.dv;
       }
       it.flD = uD - u;
+      if (it.prow !== undefined && it.pj > 0 && !reduced) {
+        const pn = DL.pins[it.prow], q = pn && pn.len > 0 ? clamp((pn.h || 0) / pn.len, 0, 1) : 1, n1 = Math.max(1, it.pn - 1);
+        const a = ease(clamp((q - (it.pj - 1) / n1) * n1, 0, 1));
+        uD -= vh * 0.9 * (1 - a);                  // amíg nem jön sorra, a helye alatt vár (a kép alján kívül)
+      }
     }
     it.flS = 0;
     if (it.flat) {                                   // a kivezetés szavai: síkban, a testen kívül; széthúzva jönnek, görgetésre összeállnak
@@ -1718,7 +1747,7 @@ export function updateDrum(dt, s, closing, sRaw = s) {
     if (o.video) {                                   // a közepéhez ért → egyszer lejátszódik; ha messze elment, vissza az elejére
       // az S-íven érkező telefonképernyő már akkor indul, amikor lent beér a képbe (kicsiben kezd felépülni, nagyban fejeződik be;
       // különben a várakozó első kocka üres szürke lapnak látszott)
-      const v = o.video, here = it.foc ? u > -vh * 0.45 && u < vh * 0.3 : Math.abs(u) < vh * 0.3;
+      const v = o.video, here = it.foc ? uD > -vh * 0.45 && uD < vh * 0.3 : Math.abs(u) < vh * 0.3;
       const now = performance.now();
       // delay: egy sorban egymás után indulnak (pl. a Kurwa három képernyője balról jobbra)
       if (!here) o.hereAt = 0; else if (!o.hereAt) o.hereAt = now;
@@ -1735,8 +1764,9 @@ export function updateDrum(dt, s, closing, sRaw = s) {
       }
       // messze lent (visszagörgetve): vissza az elejére, újra lejátszódik; messze fent (továbbgörgetve): az utolsó kockáján
       // marad, így visszafelé jövet nem üres lapként érkezik
-      if (o.played && u < -vh * 1.1) { o.played = false; v.pause(); try { v.currentTime = 0; } catch (_) {} }
-      else if (o.played && u > vh * 1.1 && !v.paused) { v.pause(); if (!v.loop && v.duration) try { v.currentTime = Math.max(0, v.duration - 0.05); } catch (_) {} }
+      const uR = it.foc ? uD : u;
+      if (o.played && uR < -vh * 1.1) { o.played = false; v.pause(); try { v.currentTime = 0; } catch (_) {} }
+      else if (o.played && uR > vh * 1.1 && !v.paused) { v.pause(); if (!v.loop && v.duration) try { v.currentTime = Math.max(0, v.duration - 0.05); } catch (_) {} }
       // (nem frissítjük kockánként: a three.js VideoTexture-je csak akkor tölt fel, ha a videó tényleg új képkockát adott
       // — requestVideoFrameCallback —; a korábbi minden-kockás needsUpdate miatt három videó egyszerre ~560 MB/s feltöltést
       // jelentett, és gyengébb laptopon akadt; Patrik)
