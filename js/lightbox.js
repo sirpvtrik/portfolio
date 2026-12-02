@@ -141,7 +141,8 @@ const zero = new THREE.Vector2();
 overlay.render = () => {
   if (!o || !o.scr) return;
   const k = clamp(x, 0, 1), kb = ease(k);
-  if (kb < 0.002 && goal === 0) return;
+  // (ugyanaz a küszöb, mint az lbUpdate-ben: amíg a kártya rejtve van, a nagy kép mindig kirajzolódik, nincs üres kocka)
+  if (goal === 0 && x < 0.012) return;
   const gl = renderer.getContext(), pr = renderer.getPixelRatio();
   const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, cw = W / pr, ch = H / pr;
   // 1) a kész kép → mipmapes textúra
