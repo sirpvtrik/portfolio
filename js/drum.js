@@ -77,6 +77,10 @@ const TRACK_ELASTIC = 0, TEXT_BEND = 0.35;
 // Lebegő, folyékony követés (Patrik: „ilyen floaty folyékony érzés kéne”; 0 = ki): minden elem kicsit lemaradva, rugósan úszik
 // a lap után (lásd updateDrum, flo), gyors görgetésnél a képek a mozgás irányában enyhén megnyúlnak és megdőlnek
 const FLOATY = 1;
+// Patrik: „galéria (oldalra gördülős) is kezdődhet lentről, és ilyen S alakban mehet tovább fentre”: a vízszintes képsor
+// ({ strip }) képei is a nagy képek S-ívén jönnek egymás után (false: a régi, rögzített vízszintes képsor); a telefonképernyős
+// galéria egyenként, középen, enyhe S-ívben (false: egy sorban)
+const STRIP_FLOW = true, PHONE_FLOW = true;
 // egy elem lebegő eltolása: a lemaradás a sebességgel nő, de korlátos (M), és alulcsillapított rugóval követi, így megállva
 // lágyan, kicsit túllendülve áll be. v: a célhely sebessége (px/s); L: lemaradási idő (s); w: a rugó (rad/s). Visszaad: {d, dv}
 function flo(F, v, dt, L, w, M) {
@@ -162,7 +166,7 @@ export function drumLayout(o) {
     const land = it.w >= it.h * 1.05;
     let S = 0;
     if (land && !mob) {
-      S = [-1, -1, 1, 1][focN++ % 4];
+      S = [-1, -1, 1][focN++ % 3];                                   // Patrik: „balra bemegy, majd jobbra fel … egyszer lehet jobb oldalt is, ha kiadja az ütemet”
       const wB = Math.min(it.w, 0.68 * Wfc);                        // a nagy fekvő kép kicsit keskenyebb, hogy oldalra férjen
       it.h *= wB / it.w; it.w = wB;
       it.x = S * (Wfc / 2 - wB / 2) * 0.92;
@@ -171,15 +175,14 @@ export function drumLayout(o) {
     it.foc = { wr, hr, S, xin: 0, xout: 0 };
     return it;
   };
-  // az érkezés / távozás helye a szomszédok nagy oldalából (a lap végén, a felépítés után)
+  // az érkezés és a távozás helye (Patrik rajza): a fekvő kép a nagy oldalának túloldalán érkezik és távozik (balra nagy:
+  // lent jobbról jön, balra kilendül, jobbra felfelé úszik ki), az álló (és telefonon minden) enyhe S-ívben: lent kicsit
+  // balról, fent kicsit jobbra
   const focPaths = () => {
-    focL.forEach((it, i) => {
-      const F = it.foc, prev = it.adjPrev ? focL[i - 1] : null, next = focL[i + 1] && focL[i + 1].adjPrev ? focL[i + 1] : null;
-      const E = (Wfc / 2 - F.wr / 2) * (mob ? 0.55 : 0.85), dl = Wfc * (mob ? 0.1 : 0.12);
-      const side = n => n && n.foc.S ? -n.foc.S : 0;
-      const sIn = side(prev) || -F.S, sOut = side(next) || -F.S;
-      F.xin = sIn ? sIn * E : -dl;
-      F.xout = sOut ? sOut * E : dl;
+    focL.forEach(it => {
+      const F = it.foc, E = (Wfc / 2 - F.wr / 2) * (mob ? 0.55 : 0.85), dl = Wfc * (mob ? 0.1 : 0.12);
+      F.xin = F.S ? -F.S * E : -dl;
+      F.xout = F.S ? -F.S * E : dl;
     });
   };
   // két egymást követő fókusz-kép középpontjainak távolsága: a legkisebb, amelynél az átmenet minden pontján marad köztük hely
@@ -381,6 +384,7 @@ export function drumLayout(o) {
     if (sz === 'left' || sz === 'right') { w *= 0.62; h *= 0.62; x = (sz === 'right' ? 1 : -1) * (cvW - w) / 2; }
     const bi = { kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true };
     if (!sz) addFoc(bi); else add(bi, h);
+    if (g && g.round) bi.radius = bi.w * g.round;                                // telefonképernyő: a sarokív a szélesség arányában
     edges(bi.x - bi.w / 2, bi.x + bi.w / 2);
     prevText = false;
   };
@@ -488,7 +492,7 @@ export function drumLayout(o) {
   for (let i = 0; i < (chapters.length ? 0 : full.length); i++) {
     const g = full[i], g2 = full[i + 1];
     if (!mob && g && g.pair && g2 && !g2.text) { pair(g, g2); i++; }
-    else if (g && g.strip) strip(g.strip);
+    else if (g && g.strip) { if (STRIP_FLOW) g.strip.forEach((q, j) => { if (j) gap(Gi); big(q); }); else strip(g.strip); }
     else if (g && g.immerse && !g.video) immerse(g);
     else if (g && g.marquee) marquee(Array.isArray(g.marquee) ? g.marquee : gallery.filter(q => q && q.name).map(q => q.name));
     else if (g && (g.row || g.stagger)) {
@@ -499,25 +503,31 @@ export function drumLayout(o) {
   }
   // a fajta neve a kép alatt, balra igazítva (Patrik: a név a projekt lényege, mindig látsszon; kicsi, 70%-os fehér, a kép
   // fölé vitt kurzorra kivilágosodik); a képpel együtt gördül és hajlik
-  const named = gallery.some(g => g && g.name);
+  // telefonképernyős galéria (minden elemének van sarokíve, pl. a Kurwa app-képernyői): nem egy sorban, hanem egyenként,
+  // a nagy képek közé fűzve, középen, enyhe S-ívben (Patrik második rajza: „a mobilos projektek mehetnek úgy, mint a második
+  // rajzon”); PHONE_FLOW = false: a régi sor
+  const phoneFlow = PHONE_FLOW && gallery.length && gallery.every(g => g && g.round);
+  if (phoneFlow) gallery.forEach((g, j) => { if (j) gap(Gi); big(g); });
+  const gal = phoneFlow ? [] : gallery;
+  const named = gal.some(g => g && g.name);
   const ns = mob ? 12 : Math.max(11, 14 * f), nGap = mob ? 10 : Math.max(8, 12 * f), nH = ns * 1.5;
   // a sor képei alulról kicsit szélesebb közzel jönnek fel, és középre érve beállnak egymás mellé (Patrik); a többlet
   // köz legfeljebb 64 px (Figma-méretben), de csak annyi, hogy a szélső kép ne lógjon ki a testből
   const spreadK = Math.max(0, Math.min(64 * f, vw / 2 - 24 - (cols * cw + (cols - 1) * gx) / 2)) / (cw + gx);
-  const rows = Math.ceil(gallery.length / cols);
+  const rows = Math.ceil(gal.length / cols);
   // saját képarány (aspect = szélesség / magasság, pl. telefonképernyő-videó): a sor a tényleges szélességekből áll össze,
   // a megszokott közzel (Patrik: a Kurwa képernyői között túl nagy volt a köz, nem úgy, mint az Oldalra fújva képeinél);
   // az ilyen sor kicsit magasabb (Patrik: „kicsit lehetnének nagyobbak”); round: a sarokív a szélesség arányában (a telefon
   // lekerekített sarka, az MP4 sarka fekete)
-  const rowAsp = r => { const g = gallery.slice(r * cols, r * cols + cols).find(q => q && q.aspect); return g ? g.aspect : 0; };
+  const rowAsp = r => { const g = gal.slice(r * cols, r * cols + cols).find(q => q && q.aspect); return g ? g.aspect : 0; };
   const rowCh = r => { const a = rowAsp(r); return a ? (mob ? Math.min(vh * 0.7, (vw - 72) / a) : Math.min(ch * 1.2, vh * 0.78)) : ch; };
   const rowTop = [];
   for (let r = 0, yy = y; r < rows; r++) { rowTop.push(yy); yy += rowCh(r) + (named ? nGap + nH : 0) + Gr; }
   const edgeW = cover ? cvW : Math.min(vw - 120, 1131 * f);   // a fenti kép szélessége: innen nyílik be a keskeny sor
-  gallery.forEach((g, j) => {
-    const r = Math.floor(j / cols), col = j % cols, inRow = Math.min(cols, gallery.length - r * cols);
+  gal.forEach((g, j) => {
+    const r = Math.floor(j / cols), col = j % cols, inRow = Math.min(cols, gal.length - r * cols);
     const chR = rowCh(r), wOf = q => (q && q.aspect ? Math.min(mob ? vw - 72 : cw * 1.3, chR * q.aspect) : cw);
-    const row = gallery.slice(r * cols, r * cols + inRow), ws = row.map(wOf);
+    const row = gal.slice(r * cols, r * cols + inRow), ws = row.map(wOf);
     const total = ws.reduce((a, b) => a + b, 0) + (inRow - 1) * gx;
     edges(-total / 2, total / 2);                                                  // az utolsó sor széle (a galéria utáni szövegnek)
     const x = -total / 2 + ws.slice(0, col).reduce((a, b) => a + b, 0) + col * gx + ws[col] / 2, yc = rowTop[r] + chR / 2;
@@ -537,7 +547,7 @@ export function drumLayout(o) {
     }
   });
   if (rows) y = rowTop[rows - 1] + rowCh(rows - 1) + (named ? nGap + nH : 0);
-  if (rows) prevText = false;                                                       // a galéria után már kép jön
+  if (rows || phoneFlow) prevText = false;                                                       // a galéria után már kép jön
   if (chaptersAfter.length) chaptersAfter.forEach((c, i) => { gap(mob ? G : CG * 0.8); chapter(c, chapters.length + i + 1); });
   else after.forEach(g => { gap(prevText ? Gt : Gi); big(g); });                                 // képek a galéria után (detail.after)
   const lastBottom = y;
@@ -1698,7 +1708,9 @@ export function updateDrum(dt, s, closing, sRaw = s) {
       o.mats.forEach(m => { m.opacity = a; });
     }
     if (o.video) {                                   // a közepéhez ért → egyszer lejátszódik; ha messze elment, vissza az elejére
-      const v = o.video, here = Math.abs(u) < vh * 0.3;
+      // az S-íven érkező telefonképernyő már akkor indul, amikor lent beér a képbe (kicsiben kezd felépülni, nagyban fejeződik be;
+      // különben a várakozó első kocka üres szürke lapnak látszott)
+      const v = o.video, here = it.foc ? u > -vh * 0.45 && u < vh * 0.3 : Math.abs(u) < vh * 0.3;
       const now = performance.now();
       // delay: egy sorban egymás után indulnak (pl. a Kurwa három képernyője balról jobbra)
       if (!here) o.hereAt = 0; else if (!o.hereAt) o.hereAt = now;
@@ -1713,7 +1725,10 @@ export function updateDrum(dt, s, closing, sRaw = s) {
         o.playAt = now;
         const pr = v.play(); if (pr && pr.catch) pr.catch(() => {});
       }
-      if (o.played && Math.abs(u) > vh * 1.1) { o.played = false; v.pause(); try { v.currentTime = 0; } catch (_) {} }
+      // messze lent (visszagörgetve): vissza az elejére, újra lejátszódik; messze fent (továbbgörgetve): az utolsó kockáján
+      // marad, így visszafelé jövet nem üres lapként érkezik
+      if (o.played && u < -vh * 1.1) { o.played = false; v.pause(); try { v.currentTime = 0; } catch (_) {} }
+      else if (o.played && u > vh * 1.1 && !v.paused) { v.pause(); if (!v.loop && v.duration) try { v.currentTime = Math.max(0, v.duration - 0.05); } catch (_) {} }
       // (nem frissítjük kockánként: a three.js VideoTexture-je csak akkor tölt fel, ha a videó tényleg új képkockát adott
       // — requestVideoFrameCallback —; a korábbi minden-kockás needsUpdate miatt három videó egyszerre ~560 MB/s feltöltést
       // jelentett, és gyengébb laptopon akadt; Patrik)
