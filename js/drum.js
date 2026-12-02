@@ -30,12 +30,15 @@ const measure = document.createElement('canvas').getContext('2d');
 // - kiegyenlített sorok, az utolsó sor nem lehet egyetlen szó, és nem lehet nagyon rövid (fattyúsor): lásd lent.
 const GLUE = new Set(['a', 'az', 'és', 's', 'egy', 'e', 'an', 'the', 'i', 'of', 'to', 'in', 'on', 'at', 'by', 'or', '&', '–', '—']);
 const NB = '\u00a0';
-function wrap(g, text, maxW) {
-  const raw = String(text).split(' ').filter(Boolean), ws = [];
+// ind: az első sor behúzása (px), hy: a kötőjeles szó a kötőjelnél is törhet (a sorkizárt ismertetőnél: különben a hosszú,
+// törhetetlen szó miatt a keskeny sorokban nagyon nagyok lettek a szóközök, pl. „ÉS TECHNO-FUTURIZMUS” telefonon)
+function wrap(g, text, maxW, ind = 0, hy = false) {
+  const raw = String(text).split(' ').filter(Boolean), ws = [], jn = [];   // jn[j]: szóköz van-e a j. darab előtt
   for (let i = 0; i < raw.length; i++) {
     let w = raw[i];
     while (i < raw.length - 1 && GLUE.has(raw[i].toLowerCase()) && w.length < 24) { w += NB + raw[++i]; if (!GLUE.has(raw[i].toLowerCase())) break; }
-    ws.push(w);
+    const parts = hy ? w.split(/(?<=[^-\s]-)(?=[^-\s])/) : [w];
+    parts.forEach((q, pi) => { ws.push(q); jn.push(pi === 0); });
   }
   // kiegyenlített tördelés (Patrik: „nagyon furán vannak tördelve”): a mohó tördelés minden sort a lehető leghosszabbra
   // töltött, középre zárva rongyos lett (pl. 510 / 571 / 555 / 505 / 408 / 208 px). Most a bekezdés egészére keressük azt
@@ -47,22 +50,23 @@ function wrap(g, text, maxW) {
   const best = new Array(n + 1).fill(Infinity), nxt = new Array(n + 1).fill(n);
   best[n] = 0;
   for (let i = n - 1; i >= 0; i--) {
-    let w = -sp;
+    let w = 0;
+    const mW = i === 0 ? maxW - ind : maxW;        // az első sor rövidebb (behúzás)
     for (let j = i; j < n; j++) {
-      w += sp + wd[j];
-      if (w > maxW && j > i) break;
+      w += (j > i && jn[j] ? sp : 0) + wd[j];
+      if (w > mW && j > i) break;
       const last = j === n - 1, cnt = j - i + 1;
       let c;
       if (last) {
-        const lack = Math.max(0, maxW * 0.45 - w) / maxW;
+        const lack = Math.max(0, mW * 0.45 - w) / mW;
         c = lack * lack * 6 + (cnt < 2 && i > 0 ? 4 : 0);
-      } else { const sl = (maxW - w) / maxW; c = sl * sl; }
+      } else { const sl = (mW - w) / mW; c = sl * sl; }
       if (c + best[j + 1] < best[i]) { best[i] = c + best[j + 1]; nxt[i] = j + 1; }
     }
   }
   const lines = [];
-  for (let i = 0; i < n; i = nxt[i]) lines.push(ws.slice(i, nxt[i]));
-  return lines.map(l => l.join(' '));
+  for (let i = 0; i < n; i = nxt[i]) lines.push(ws.slice(i, nxt[i]).map((q, k2) => (k2 && jn[i + k2] ? ' ' : '') + q).join(''));
+  return lines;
 }
 
 // A szövegek befolyása (setFlow: patakként jönnek fel, kanyarban befordulnak) KIKAPCSOLVA (Patrik: „szöveggördülést is
@@ -125,8 +129,19 @@ export function drumLayout(o) {
     (txt || '').split(/\n\s*\n/).forEach((p, i) => { if (i) out.push(''); out.push(...wrap(measure, p.trim(), w)); });
     return out;
   };
-  const lines = wrapP(intro, dW);
-  const dH = Math.max(1, lines.length) * dl + ds * 0.6;
+  // AZ ISMERTETŐ (Patrik referenciája: nagybetűs, sorkizárt tömb, az első sor beljebb kezdve, sűrű sorokkal; „középre
+  // tenném, kicsit nagyobban, és ilyen szép formája lenne”): Nohemi Medium, gépen 28 px (a Figma-méretben), a sorköz
+  // 1,08, a tömb ~860 px széles, középen; minden bekezdés első sora 3 betűnyivel beljebb kezdődik, az utolsó sor balra zárt.
+  // Az összecsukódó betűköz megmarad (setTrack), a sorok ebbe a tömbbe állnak össze.
+  const IS = mob ? 14 : Math.max(20, 28 * f), IL = IS * 1.08, IND = IS * 3;
+  const IW = mob ? vw - 92 : Math.min(vw - 200, Math.max(440, 860 * f));          // telefonon keskenyebb: szétnyílva se érjen az üveg pereméig
+  const lines = (() => {
+    measure.font = `500 ${IS}px ${FONT}`;
+    const out = [];
+    (intro || '').split(/\n\s*\n/).forEach((p, i) => { if (i) out.push(''); out.push(...wrap(measure, p.trim().toLocaleUpperCase('hu'), IW, IND, true)); });
+    return out;
+  })();
+  const dH = Math.max(1, lines.length) * IL + IS * 0.6;
   // borító (Figma: 1131 × 712, 20 px sarok)
   // a nagy képek (a borító is) gépen egyformán nagyok: a képernyő szélessége − 170 px (a test lencséje előtt megáll),
   // legfeljebb a képernyő 86%-a magas (Patrik: „ne legyen változó, de az abc-nek a mérete tetszik”; előtte 1131 px, 70%)
@@ -219,13 +234,13 @@ export function drumLayout(o) {
     return it;
   };
   // a leírás kezdetben a képernyő alján (széthúzva), felfelé jövet áll össze
-  const sW = mob ? vw - 84 : Math.max(dW + 24, vw - 160);                      // a szélén ne érjen bele az üveg lencséjébe
+  const sW = mob ? vw - 40 : Math.max(IW + 24, vw - 160);                      // a szélén ne érjen bele az üveg lencséjébe
   // (a hosszabb ismertető feljebb kerül, hogy nyitáskor ne lógjon a képernyő aljára, de a cím alatt maradjon)
   const dY = Math.max(tH / 2 + vh * 0.12 + dH / 2, Math.min(vh * 0.36, vh * 0.4 - dH / 2));
   let y = 0;                                                                       // a következő elem teteje
   if (mob || !chapters.length) {                                                  // középre zárt cím, alatta az ismertető (a magazin-adatlap csak fejezetekkel)
     items.push({ kind: 'title', w: tW, h: tH, x: 0, name, cat, t, yc: 0 });
-    items.push({ kind: 'desc', w: sW, dW, h: dH, x: 0, lines, ds, dl, spread: true, intro: true, letters: true, yc: dY });
+    items.push({ kind: 'desc', w: sW, dW: IW, h: dH, x: 0, lines, ds: IS, dl: IL, fw: 500, just: true, ind: IND, spread: true, intro: true, letters: true, yc: dY });
     y = dY + dH / 2 + G;
   }
   const add = (it, h) => { it.yc = y + h / 2; items.push(it); y += h; };
@@ -919,13 +934,21 @@ function makeItem(it, k) {
       // 1) mérés és elrendezés (a bekezdésben: széthúzva xs, összeállva xa)
       g.font = `${it.fw || 400} ${it.ds}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = '0px';
       const W = it.w, sp = g.measureText(' ').width, pad = 2;
-      words = []; nl = it.lines.length; mg = Math.max(sp * 0.45, it.ds * 0.6); ly = it.ds * 0.3;
+      words = []; nl = it.lines.length; mg = Math.max(sp * 0.45, it.ds * 0.6); ly = it.ds * (it.dl < it.ds * 1.3 ? 0.7 : 0.3);   // sűrű sorköznél nagyobb ráhagyás (a betű ne vágódjon le)
       it.lines.forEach((l, i) => {
         if (it.letters) {                            // betűnként (az ismertető): minden betű külön lap, a helye a sor elejétől mérve
-          const ch = [...l], lw = g.measureText(l).width, x0 = (W - lw) / 2, top = i * it.dl;
+          const ch = [...l], top = i * it.dl;
+          let lw = g.measureText(l).width, x0 = (W - lw) / 2, ex = 0;
+          if (it.just) {                             // sorkizárt tömb: a bekezdés első sora behúzva, a szóközök kitöltik a sort, az utolsó balra zárt
+            const first = i === 0 || !it.lines[i - 1], last = i === it.lines.length - 1 || !it.lines[i + 1];
+            const ind = first ? it.ind || 0 : 0, nsp = ch.filter(c => c === ' ' || c === '\u00a0').length;
+            x0 = (W - it.dW) / 2 + ind;
+            if (!last && nsp) { ex = (it.dW - ind - lw) / nsp; lw = it.dW - ind; }
+          }
+          let ns = 0;
           ch.forEach((c, ci) => {
-            if (c === ' ' || c === '\u00a0') return;
-            const xo = g.measureText(ch.slice(0, ci).join('')).width;
+            if (c === ' ' || c === '\u00a0') { ns++; return; }
+            const xo = g.measureText(ch.slice(0, ci).join('')).width + ns * ex;
             words.push({ t: c, xa: x0 + xo, xs: x0 + xo, w: g.measureText(c).width, line: i, ci, N: ch.length, lw,
               top: top - ly / 2, bot: top + it.dl + ly / 2, x: NaN, vx: 0, sx: 1, ph: 0 });
           });
@@ -1099,7 +1122,7 @@ function makeItem(it, k) {
     o.setTrack = (u, B = 0) => {
       const pa = o.geo.attributes.position, ca = o.geo.attributes.color;
       if (!pa || !DL) return;
-      const vh = DL.vh, W = it.w, Wmax = DL.vw - (DL.mob ? 28 : 140), ve = reduced ? 0 : TRACK_ELASTIC * Math.min(1, Math.abs(B) / (vh * 0.13));
+      const vh = DL.vh, W = it.w, Wmax = DL.vw - (DL.mob ? (it.just ? 52 : 28) : 140), ve = reduced ? 0 : TRACK_ELASTIC * Math.min(1, Math.abs(B) / (vh * 0.13));
       words.forEach(wd => {
         const yb = -u - (wd.y0 + wd.y1) / 2 / k;                       // a sor a képernyő közepe alatt ennyivel (px)
         const t = THREE.MathUtils.smoothstep(yb, vh * 0.04, vh * 0.5), f0 = t * t * (1.4 - 0.4 * t), f = f0 + (1 - f0) * 0.55 * ve;
