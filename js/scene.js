@@ -18,6 +18,8 @@ renderer.setClearColor(0x000000, 1);
    6 = a kurzor: mindig legfelül (Patrik: ne kerüljön a képek, pillek mögé); a kész kép kis darabját nagyítja (curSnap) */
 export const LAYER_BG = 1, LAYER_GLASS = 2, LAYER_BLIT = 3, LAYER_PL = 4, LAYER_TEXT = 5, LAYER_CUR = 6;
 // a kurzor üvegének: a kész kép egy négyzetét (a kurzor körül) minden kockában ide másoljuk, a kurzor ebből nagyít
+// fedőréteg (a galéria nagyítása, lightbox.js): a lejátszó után, a kurzor előtt rajzol, ha be van állítva
+export const overlay = { render: null };
 export const curSnap = { size: 384, pos: new THREE.Vector2(), on: false, tex: null };
 if (THREE.FramebufferTexture) {
   curSnap.tex = new THREE.FramebufferTexture(curSnap.size, curSnap.size, THREE.RGBAFormat);
@@ -108,6 +110,8 @@ function render() {
   // 4) a lejátszó liquid glass blobja
   camera.layers.set(LAYER_PL);
   renderer.render(scene, camera);
+  // 4b) a nagyítás (üvegesen elmosott háttér + a nagy kép)
+  if (overlay.render) overlay.render();
   // 5) a kurzor legfelül: előbb a kész kép darabja a kurzor körül (ezt nagyítja az üvege)
   if (curSnap.on && curSnap.tex) {
     renderer.copyFramebufferToTexture(curSnap.pos, curSnap.tex);

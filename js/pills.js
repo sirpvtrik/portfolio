@@ -1,5 +1,6 @@
 // Pill-torony: geometria, címke-textúrák, üveg, hover, görgetés
-import { PROJECTS, N, START, S, PW, PH, SP, TOWER_Y, VIEW_N } from './config.js';
+import { PROJECTS, N, START, S, PW, PH, SP, TOWER_Y, VIEW_N, DETAIL_TEST } from './config.js';
+import { prefetchProject } from './preload.js';
 import { renderer, camera, scene, canvas, onLayer, LAYER_BG, LAYER_GLASS, LAYER_TEXT, U, visH } from './scene.js';
 import { glassVS, glassFS, glassBackFS } from './shaders/glass.js';
 import { damp } from './util.js';
@@ -356,7 +357,11 @@ export function updatePills(dt) {
   if ((dragging && dragMoved > 6) || Math.abs(scrollVel) > 2.5) h = -1;   // görgetés közben nincs kiemelés
   if (mode === 'leaving') h = selected;          // a kiválasztott szemben marad, amíg a többi leesik
   if (mode === 'returning') h = -1;
-  if (h !== hovered) { hovered = h; setCaption(h); }   // a kurzor a színpadon rejtett: helyette az egérfény látszik (js/cursor.js)
+  if (h !== hovered) {
+    hovered = h; setCaption(h);                  // a kurzor a színpadon rejtett: helyette az egérfény látszik (js/cursor.js)
+    // a pill fölé vitt kurzorra a projekt képei (és videói) már töltődnek: mire rákattint, ott lesznek (preload.js)
+    if (h >= 0 && mode === 'tower') prefetchProject(PROJECTS[h].detail ? Object.assign({}, DETAIL_TEST, PROJECTS[h].detail) : DETAIL_TEST);
+  }
 
   // görgetés fizika
   if (!dragging) {

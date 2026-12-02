@@ -1,0 +1,199 @@
+// Nagyítás (Patrik: „meg is lehessen nyitni őket nagyban, addig a háttér pedig elblúrröl üvegesen”): a galéria képére
+// kattintva (koppintva) a kép a kártya helyéről rugósan, folyékonyan megnő a képernyő közepére, mögötte az egész oldal
+// üvegesen elmosódik (sötétebb, halvány fehér fátyollal, a kép körül lágy árnyékkal). Kattintás / koppintás, Esc vagy
+// görgetés csukja: a kép visszaúszik a helyére, a háttér kitisztul.
+// WebGL-ben, nem DOM-ban: így a saját kurzor (6-os réteg) továbbra is legfelül marad. A kész kép (a lejátszó üvegéig)
+// minden kockában egy mipmapes textúrába kerül (copyFramebufferToTexture), ebből kétlépcsős (vízszintes, függőleges)
+// elmosás készül negyed felbontáson, ezt rajzoljuk a képernyőre, rá a nagy képet (scene.js: overlay.render).
+import { renderer, overlay } from './scene.js';
+import { loadImage, readyImage } from './preload.js';
+
+const FONT = "'Nohemi', Archivo, 'Helvetica Neue', Arial, sans-serif";
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = x => x * x * (3 - 2 * x);
+const lerp = (a, b, t) => a + (b - a) * t;
+
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const scn = new THREE.Scene();
+const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled = false; scn.add(quad);
+const rtOpt = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, stencilBuffer: false };
+const rtA = new THREE.WebGLRenderTarget(4, 4, rtOpt), rtB = new THREE.WebGLRenderTarget(4, 4, rtOpt);
+let snap = null, snapW = 0, snapH = 0;
+const mips = renderer.capabilities.isWebGL2;      // nem 2 hatvány méretű mipmap csak WebGL2-ben
+
+const fsVS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+// elmosás: 13 minta Gauss-súllyal; a forrás mipmapes, így negyed felbontáson mintázva is sima (nem pixeles, nem villog)
+const blurFS = `uniform sampler2D uTex; uniform vec2 uDir; varying vec2 vUv;
+  void main() {
+    vec4 c = vec4(0.0); float ws = 0.0;
+    for (int i = -6; i <= 6; i++) { float x = float(i), w = exp(-x * x / 13.5); c += texture2D(uTex, vUv + uDir * x) * w; ws += w; }
+    gl_FragColor = c / ws;
+  }`;
+// üveges háttér: elmosva, sötétítve, halvány fehér fátyollal, enyhe vignettával; a nagy kép körül lágy árnyék
+const compFS = `uniform sampler2D uTex; uniform float uK, uSh; uniform vec4 uRect; uniform vec2 uRes; varying vec2 vUv;
+  void main() {
+    vec3 c = texture2D(uTex, vUv).rgb;
+    float vg = 1.0 - 0.3 * smoothstep(0.3, 0.95, length((vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0)) * 0.9);
+    c = c * 0.58 * vg + 0.028;
+    vec2 q = abs(vUv * uRes - uRect.xy) - uRect.zw;
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+    c *= 1.0 - 0.5 * exp(-max(d, 0.0) / uSh);
+    gl_FragColor = vec4(c, uK);
+  }`;
+const imgVS = 'uniform vec4 uR; varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(uR.xy + position.xy * uR.zw, 0.0, 1.0); }';
+const imgFS = `uniform sampler2D uMap; uniform float uA, uFlip; varying vec2 vUv;
+  void main() { vec4 t = texture2D(uMap, uFlip > 0.5 ? vec2(vUv.x, 1.0 - vUv.y) : vUv); gl_FragColor = vec4(t.rgb, uA * t.a); }`;
+const mk = (fs, u) => new THREE.ShaderMaterial({ vertexShader: fsVS, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false });
+const blurM = mk(blurFS, { uTex: { value: null }, uDir: { value: new THREE.Vector2() } });
+const compM = mk(compFS, { uTex: { value: rtB.texture }, uK: { value: 0 }, uSh: { value: 40 }, uRect: { value: new THREE.Vector4() }, uRes: { value: new THREE.Vector2(1, 1) } });
+compM.transparent = true;
+const imgM = new THREE.ShaderMaterial({ vertexShader: imgVS, fragmentShader: imgFS, transparent: true, depthTest: false, depthWrite: false,
+  uniforms: { uMap: { value: null }, uA: { value: 0 }, uFlip: { value: 0 }, uR: { value: new THREE.Vector4() } } });
+const nameM = new THREE.ShaderMaterial({ vertexShader: imgVS, fragmentShader: imgFS, transparent: true, depthTest: false, depthWrite: false,
+  uniforms: { uMap: { value: null }, uA: { value: 0 }, uFlip: { value: 0 }, uR: { value: new THREE.Vector4() } } });
+const nameCv = document.createElement('canvas'), nameTex = new THREE.CanvasTexture(nameCv);
+nameTex.minFilter = THREE.LinearFilter; nameTex.generateMipmaps = false;
+nameM.uniforms.uMap.value = nameTex;
+
+// állapot: o a drum.js eleme (o.scr: a kártya mostani helye a képernyőn, CSS px), x: 0 (a helyén) … 1 (nagyban), rugóval
+let o = null, x = 0, v = 0, goal = 0, tex = null, ownTex = false, aspect = 1, nameW = 0, nameH = 0, video = null, wasLoop = false;
+export const lbOpenNow = () => !!o && goal > 0;           // nyitva (vagy nyílik): a bemenet ide tartozik
+export const lbActive = () => !!o;
+
+export function lbOpen(item) {
+  if (o) lbFinish();
+  o = item; goal = 1; v = 0; x = 0;
+  o.lbHide = true;
+  const it = o.it;
+  aspect = it.w / it.h;
+  if (o.video) {                                          // videó: a saját textúrája, az elejéről, nyitva ismétlődik
+    video = o.video; wasLoop = video.loop; video.loop = true;
+    try { video.currentTime = 0; } catch (_) {}
+    const pr = video.play(); if (pr && pr.catch) pr.catch(() => {});
+    tex = o.texs[0]; ownTex = false; imgM.uniforms.uFlip.value = 1;
+    if (video.videoWidth) aspect = video.videoWidth / video.videoHeight;
+  } else {                                                // kép: a teljes felbontású forrás (a gyorsítótárból); addig a kártya vászna
+    imgM.uniforms.uFlip.value = 0;
+    const im = readyImage(it.src);
+    if (im) useImage(im);
+    else {
+      tex = o.texs[0]; ownTex = false;
+      const want = o;
+      loadImage(it.src).then(img => { if (o === want) useImage(img); }, () => {});
+    }
+  }
+  imgM.uniforms.uMap.value = tex;
+  // a fajta neve a nagy kép alatt
+  const q = Math.min(2, window.devicePixelRatio || 1), fs = (innerWidth <= 720 ? 15 : 20) * q;
+  const g = nameCv.getContext('2d');
+  g.font = `300 ${fs}px ${FONT}`;
+  const txt = it.name || '';
+  nameW = Math.ceil(g.measureText(txt).width + 8 * q); nameH = Math.ceil(fs * 1.6);
+  nameCv.width = Math.max(2, nameW); nameCv.height = nameH;
+  g.font = `300 ${fs}px ${FONT}`; g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  if ('letterSpacing' in g) g.letterSpacing = '0px';
+  g.clearRect(0, 0, nameCv.width, nameCv.height); g.fillText(txt, 4 * q, nameH / 2);
+  nameTex.needsUpdate = true;
+  nameW /= q; nameH /= q;
+  document.body.classList.add('lb-open'); document.body.classList.remove('lb-out');
+}
+function useImage(im) {
+  if (ownTex && tex) tex.dispose();
+  tex = new THREE.Texture(im); tex.needsUpdate = true; ownTex = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  aspect = im.naturalWidth / im.naturalHeight;
+  imgM.uniforms.uMap.value = tex;
+}
+export function lbClose() {
+  if (!o || goal === 0) return;
+  goal = 0;
+  document.body.classList.add('lb-out'); document.body.classList.remove('lb-open');
+  setTimeout(() => { if (goal === 0) document.body.classList.remove('lb-out'); }, 500);
+}
+function lbFinish() {
+  if (!o) return;
+  o.lbHide = false;
+  if (video) { video.loop = wasLoop; video = null; }
+  if (ownTex && tex) tex.dispose();
+  tex = null; ownTex = false; o = null; x = 0; v = 0; goal = 0;
+  imgM.uniforms.uMap.value = null;
+}
+// a projekt bezárásakor / újraépítéskor azonnal
+export function lbReset() {
+  lbFinish();
+  document.body.classList.remove('lb-open', 'lb-out');
+}
+
+// kockánként (a drum.js-ből, a kártyák helyének frissítése után)
+export function lbUpdate(dt, reduced) {
+  if (!o) return;
+  if (reduced) x = goal;
+  else {                                                  // rugó: kicsit túllendül nyitáskor, csukáskor simán visszaér
+    const K = goal ? 150 : 190, D = goal ? 21 : 27;
+    v += (K * (goal - x) - D * v) * dt; x += v * dt;
+  }
+  // csukáskor, amint a kép a kártya helyére ért, a kártya azonnal visszajön (ne legyen egy üres kocka sem)
+  if (goal === 0 && x < 0.012) lbFinish();
+}
+
+// rajz (scene.js, a lejátszó üvege után, a kurzor előtt)
+const zero = new THREE.Vector2();
+overlay.render = () => {
+  if (!o || !o.scr) return;
+  const k = clamp(x, 0, 1), kb = ease(k);
+  if (kb < 0.002 && goal === 0) return;
+  const gl = renderer.getContext(), pr = renderer.getPixelRatio();
+  const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, cw = W / pr, ch = H / pr;
+  // 1) a kész kép → mipmapes textúra
+  if (!snap || snapW !== W || snapH !== H) {
+    if (snap) snap.dispose();
+    snap = new THREE.FramebufferTexture(W, H, THREE.RGBAFormat);
+    snap.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; snap.magFilter = THREE.LinearFilter;
+    snapW = W; snapH = H;
+    const w4 = Math.max(4, Math.round(cw / 4)), h4 = Math.max(4, Math.round(ch / 4));
+    rtA.setSize(w4, h4); rtB.setSize(w4, h4);
+  }
+  renderer.copyFramebufferToTexture(zero, snap);
+  if (mips) {
+    const p = renderer.properties.get(snap);
+    if (p.__webglTexture) { renderer.state.bindTexture(gl.TEXTURE_2D, p.__webglTexture); gl.generateMipmap(gl.TEXTURE_2D); renderer.state.unbindTexture(); }
+  }
+  // 2) elmosás negyed felbontáson (a minták köze a nyitással nő: ahogy nyílik, egyre jobban elmosódik)
+  const sp = 2.1 * kb, w4 = rtA.width, h4 = rtA.height;
+  const prevAuto = renderer.autoClear;
+  renderer.autoClear = true;
+  quad.material = blurM;
+  blurM.uniforms.uTex.value = snap; blurM.uniforms.uDir.value.set(sp / w4, 0);
+  renderer.setRenderTarget(rtA); renderer.render(scn, cam);
+  blurM.uniforms.uTex.value = rtA.texture; blurM.uniforms.uDir.value.set(0, sp / h4);
+  renderer.setRenderTarget(rtB); renderer.render(scn, cam);
+  renderer.setRenderTarget(null);
+  renderer.autoClear = false;
+  // a nagy kép helye: a kártyáról (o.scr) a képernyő közepére, a saját arányában
+  const mob = cw <= 720, mw = mob ? cw - 32 : cw - 180, mh = mob ? ch - 190 : ch - 200;
+  let tw = mw, th = tw / aspect;
+  if (th > mh) { th = mh; tw = th * aspect; }
+  const tcy = ch / 2 - (mob ? 6 : 10);
+  const s = o.scr, cx = lerp(s.cx, cw / 2, x), cy = lerp(s.cy, tcy, x), w = lerp(s.w, tw, x), h = lerp(s.h, th, x);
+  // 3) az üveges háttér
+  quad.material = compM;
+  compM.uniforms.uK.value = kb; compM.uniforms.uRes.value.set(W, H); compM.uniforms.uSh.value = 46 * pr * kb + 1;
+  compM.uniforms.uRect.value.set(cx * pr, (ch - cy) * pr, w / 2 * pr, h / 2 * pr);
+  renderer.render(scn, cam);
+  // 4) a nagy kép (teljes fényerővel; a helyén a kártya rejtve, onnan nő ki)
+  if (imgM.uniforms.uMap.value) {
+    quad.material = imgM;
+    imgM.uniforms.uA.value = 1;                           // csukáskor sem halványul: pontosan a kártya helyére ér, ott cserélődik
+    imgM.uniforms.uR.value.set(cx / cw * 2 - 1, 1 - cy / ch * 2, w / cw, h / ch);
+    renderer.render(scn, cam);
+  }
+  // 5) a neve alatta, balra igazítva (telefonon középen)
+  if (nameW > 8) {
+    quad.material = nameM;
+    nameM.uniforms.uA.value = 0.8 * clamp((x - 0.55) / 0.35, 0, 1);
+    const nx = mob ? cx : cx - w / 2 - 4 + nameW / 2, ny = cy + h / 2 + 14 + nameH / 2;
+    nameM.uniforms.uR.value.set(nx / cw * 2 - 1, 1 - ny / ch * 2, nameW / cw, nameH / ch);
+    renderer.render(scn, cam);
+  }
+  renderer.autoClear = prevAuto;
+};

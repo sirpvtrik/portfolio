@@ -17,7 +17,8 @@ import { setWavesCentered, setWaveColor } from './waves.js';
 import { damp } from './util.js';
 import { setupHeap, resetHeap, updateHeap, heapPointer, preloadHeap, heapSettled, onHeapPick, heapKeep } from './heap.js';
 import { openContact } from './contact.js';
-import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut, drumInStrip, drumTap } from './drum.js';
+import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut, drumInStrip, drumTap, drumGate } from './drum.js';
+import { lbOpenNow, lbClose, lbReset } from './lightbox.js';
 import { tr, onLang } from './lang.js';
 
 const root = document.getElementById('project');
@@ -47,7 +48,7 @@ let pillImg = null;                               // a kiválasztott pill projek
 let pp = null, morphT = 99, pillStart = null;    // a megnyúlt pill (teszt) és a kiinduló helyzete (a toronybeli pill)
 let s = 0, vel = 0, dragging = false, dragY = 0, dragX = 0, dragT = 0, openT = 0, lift = 1.4;
 let lastInput = 0;
-let tgt = 0;                                      // henger: a görgetés célja; a lap lágyan követi (folyamatos, „smooth” görgetés)
+let tgt = 0, sGate = 0;                           // henger: a görgetés célja; a lap lágyan követi (folyamatos, „smooth” görgetés); sGate: az előző kocka helye (a videós kapukhoz)
 
 const FONT = "'Nohemi', Archivo, 'Helvetica Neue', Arial, sans-serif";
 
@@ -421,7 +422,7 @@ function open(i, ct = null) {
   isOpen = true; closing = false; s = 0; vel = 0; openT = 0;
   cur = i; D = PROJECTS[i].detail ? Object.assign({}, DETAIL_TEST, PROJECTS[i].detail) : DETAIL_TEST;
   // teszt-forma: a kiválasztott pill helyéről nő ki a projekt teste (a toronybeli pill eltűnik, a restorePills visszahozza)
-  pillStart = null; morphT = reduced ? 99 : 0; tgt = 0; lastInput = 0;
+  pillStart = null; morphT = reduced ? 99 : 0; tgt = 0; sGate = 0; lastInput = 0;
   pillImg = pills[i] && pills[i].img ? { mat: pills[i].img.mat, rv: pills[i].rv || 0, col: paletteOf(i)[1] } : null;
   if (S.pjMode === 2) { drumStart(); if (reduced) drumSkipIntro(); }   // henger: a pill a helyéről nyúlik szét
   if ((S.pjMode === 1 || S.pjMode === 2) && pills[i]) {
@@ -440,6 +441,7 @@ function open(i, ct = null) {
 function close() {
   if (!isOpen || closing) return;
   closing = true;
+  lbReset();
   switchTo = -1; heapKeep(-1);                       // ha épp a halomból választott projekt nyílt volna, az elmarad
   document.body.classList.add('project-closing');   // a Vissza gomb (és az üvege, js/backglass.js) elhalványul
   const isDrum = !!(L && L.drum);
@@ -487,8 +489,12 @@ export function requestCardRebuild() {
 backBtn.addEventListener('click', close);
 
 /* ---------- Görgetés: lendület + súrlódás, mint a pilleknél ---------- */
+// nagyítás közben a görgetés csak csukja (és a csukás alatt nem gördít tovább)
+let lbQuiet = 0, lbDown = false;
 input.addEventListener('wheel', e => {
   e.preventDefault();
+  if (lbOpenNow()) { lbClose(); lbQuiet = performance.now() + 380; return; }
+  if (performance.now() < lbQuiet) return;
   const k = e.deltaMode === 1 ? 32 : (e.deltaMode === 2 ? innerHeight : 1);
   if (L && L.drum) { tgt = clamp(tgt + e.deltaY * k, 0, L.sMax); return; }   // henger: a cél mozdul, a lap lágyan követi
   vel = clamp(vel + e.deltaY * k * 5, -7000, 7000);
@@ -496,10 +502,13 @@ input.addEventListener('wheel', e => {
 }, { passive: false });
 let tapX = 0, tapY = 0;                               // a koppintás helye (a kipróbáló mezőhöz: rákattintva fókuszt kap)
 input.addEventListener('click', e => {
+  if (lbDown || lbOpenNow()) { lbDown = false; lbClose(); return; }   // nagyítva: kattintás / koppintás bárhol csukja
   if (L && L.drum && Math.hypot(e.clientX - tapX, e.clientY - tapY) < 8) drumTap(e.clientX, e.clientY);
 });
 input.addEventListener('pointerdown', e => {
   tapX = e.clientX; tapY = e.clientY;
+  if (lbOpenNow()) { lbDown = true; return; }                // nagyítva nem húzzuk a lapot
+  lbDown = false;
   try { input.setPointerCapture(e.pointerId); } catch (_) {}
   if (heapPointer('down', e)) { vel = 0; return; }            // pillre esett: azt húzzuk, nem a lapot
   dragging = true; dragY = e.clientY; dragX = e.clientX; dragT = performance.now(); vel = 0; tgt = s;
@@ -526,6 +535,10 @@ input.addEventListener('pointercancel', e => { heapPointer('up', e); endDrag(); 
 input.addEventListener('pointerleave', e => heapPointer('leave', e));
 document.addEventListener('keydown', e => {
   if (!isOpen) return;
+  if (lbOpenNow()) {                                 // nagyítva: Esc, nyilak, lapozás csak a nagyítást csukja
+    if (/^(Escape|Arrow|Page| $)/.test(e.key) || e.key === ' ') { lbClose(); e.preventDefault(); }
+    return;
+  }
   if (e.key === 'Escape') { close(); return; }
   if (e.target && /INPUT|BUTTON/.test(e.target.tagName) && e.target !== backBtn) return;
   const step = { ArrowDown: 700, PageDown: 1600, ' ': 1600, ArrowUp: -700, PageUp: -1600 }[e.key];
@@ -534,7 +547,8 @@ document.addEventListener('keydown', e => {
 });
 
 // (hibakereséshez: a lap azonnal ide ugrik, a lágy görgetés nélkül; a böngészős tesztek használják)
-export function projectDebugJump(v) { if (L && L.drum) { s = tgt = clamp(v, 0, L.sMax); } }
+export function projectDebugJump(v) { if (L && L.drum) { s = tgt = sGate = clamp(v, 0, L.sMax); } }
+export const projectDebugS = () => s;                  // (hibakereséshez: a görgetés mostani helye)
 
 /* ---------- Kockánkénti frissítés ---------- */
 // dob, mint a pilleknél: középen teljes méret; felfelé/lefelé hátradől, mélyebbre kerül, kisebb lesz
@@ -579,7 +593,12 @@ export function updateProject(dt) {
   }
   openT += dt;
   // fizika
-  if (L.drum) { if (!closing) smoothDrum(dt); }
+  // henger: a videós sorok kapujánál a görgetés megáll, amíg a videó le nem játszódott (drum.js drumGate; Patrik: „nem
+  // akarom, hogy tovább gördüljön véletlen”); felfelé szabad az út
+  if (L.drum) {
+    if (!closing) { const gS = drumGate(sGate); if (tgt > gS) tgt = gS; if (s > gS) s = gS; smoothDrum(dt); }
+    sGate = s;
+  }
   else if (!dragging) { s += vel * dt; vel *= Math.exp(-dt * 3.2); }
   if (s < 0) { s = 0; vel = Math.max(0, vel); }
   if (s > L.sMax) { s = L.sMax; vel = Math.min(0, vel); }

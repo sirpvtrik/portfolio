@@ -238,6 +238,9 @@ html, body { height: 100%; background: var(--bg); color: var(--fg); overflow: hi
 
 /* Hero (js/hero.js): amíg látszik, a sarkok felülete és a fejléc logója rejtve; a fejléc logójára kattintva vissza a hero-ba */
 .hero-on .ui .row, .hero-on .ui .bottom, .hero-on .logo-top { opacity: 0 !important; visibility: hidden; transition: opacity .4s ease, visibility 0s linear .4s; }
+/* a galéria nagyítása (js/lightbox.js): a sarkok felülete elhalványul, csak a nagy kép és az elmosott háttér marad */
+.lb-open .ui .row, .lb-open .ui .bottom, .lb-open .logo-top, .lb-open .back, .lb-open .touch { opacity: 0 !important; visibility: hidden; pointer-events: none; transition: opacity .3s ease, visibility 0s linear .3s; }
+.lb-out .ui .row, .lb-out .ui .bottom, .lb-out .logo-top, .lb-out .back, .lb-out .touch { transition: opacity .35s ease .05s; }
 .logo-top { pointer-events: auto; cursor: none; }
 /* a projekt-oldalon a logó legfelső elem: sima fehér, keverés nélkül, finom sötét árnyékkal (Patrik: a „difference” miatt
    a világos képek fölött sötétszürke lett, átsejlett rajta a megtört kép, és úgy hatott, mintha az üveg mögött lenne) */

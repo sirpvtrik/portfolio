@@ -14,6 +14,13 @@ import { uiSlideUpdate } from './uislide.js';
 import { backUpdate, touchUpdate, iconsUpdate } from './backglass.js';
 import { updateHero } from './hero.js';
 import './perf.js';                                  // ?perf: teljesítmény-mérő (FPS, felbontás, szóló videók)
+import { PROJECTS, START, DETAIL_TEST } from './config.js';
+import { prefetchAll } from './preload.js';
+
+// előtöltés (Patrik: „törekedjünk arra, hogy mindig jól be legyenek töltve a képek”): az oldal betöltése után ~6 mp-cel,
+// tétlen időben, egyenként minden projekt képe (előbb a középen álló projekté)
+const det = p => (p.detail ? Object.assign({}, DETAIL_TEST, p.detail) : DETAIL_TEST);
+addEventListener('load', () => setTimeout(() => prefetchAll([det(PROJECTS[START]), ...PROJECTS.map(det)]), 6000));
 
 startLoop(dt => {
   updatePills(dt);           // hover, görgetés, pillek
