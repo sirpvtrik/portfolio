@@ -175,14 +175,15 @@ export function drumLayout(o) {
     it.foc = { wr, hr, S, xin: 0, xout: 0 };
     return it;
   };
-  // az érkezés és a távozás helye (Patrik rajza): a fekvő kép a nagy oldalának túloldalán érkezik és távozik (balra nagy:
-  // lent jobbról jön, balra kilendül, jobbra felfelé úszik ki), az álló (és telefonon minden) enyhe S-ívben: lent kicsit
-  // balról, fent kicsit jobbra
+  // az érkezés helye (Patrik rajza): a fekvő kép a nagy oldalának túloldaláról érkezik (balra nagy: lent jobbról jön, és
+  // balra kilendül), az álló (és telefonon minden) lent kicsit balról. Felfelé már nem mozdul oldalra, csak a helyén
+  // kicsinyedik (Patrik: „olyan, mintha összevissza menne minden … a végére nem kell ez az elmozdulás, szimplán legyen
+  // kisebb, ha felfelé ér”: előtte a távozó kép a túloldalra úszott ki, közben az érkező a másik irányba, és keresztezték egymást)
   const focPaths = () => {
     focL.forEach(it => {
       const F = it.foc, E = (Wfc / 2 - F.wr / 2) * (mob ? 0.55 : 0.85), dl = Wfc * (mob ? 0.1 : 0.12);
       F.xin = F.S ? -F.S * E : -dl;
-      F.xout = F.S ? -F.S * E : dl;
+      F.xout = it.x;
     });
   };
   // két egymást követő fókusz-kép középpontjainak távolsága: a legkisebb, amelynél az átmenet minden pontján marad köztük hely
