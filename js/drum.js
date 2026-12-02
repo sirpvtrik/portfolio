@@ -86,6 +86,7 @@ const FLOATY = 1;
 // ({ strip }) képei is a nagy képek S-ívén jönnek egymás után (false: a régi, rögzített vízszintes képsor); a telefonképernyős
 // galéria egyenként, középen, enyhe S-ívben (false: egy sorban)
 const STRIP_FLOW = true, PHONE_FLOW = true;
+const IMG_ROUND = false;                         // a képek lekerekített sarka (false: szögletes, lásd drumLayout radius)
 // egy elem lebegő eltolása: a lemaradás a sebességgel nő, de korlátos (M), és alulcsillapított rugóval követi, így megállva
 // lágyan, kicsit túllendülve áll be. v: a célhely sebessége (px/s); L: lemaradási idő (s); w: a rugó (rad/s). Visszaad: {d, dv}
 function flo(F, v, dt, L, w, M) {
@@ -154,7 +155,9 @@ export function drumLayout(o) {
   const cols = mob ? 1 : 3, gx = mob ? 0 : 20 * f;
   let cw = mob ? vw - 72 : 443 * f, ch = cw * 627 / 443;
   if (ch > vh * (mob ? 0.62 : 0.66)) { ch = vh * (mob ? 0.62 : 0.66); cw = ch * 443 / 627; }
-  const radius = (mob ? 14 : 20 * f);
+  // a képek sarka (Patrik: „lehet nem kéne lekerekíteni a képeket”): szögletes; IMG_ROUND = true: a régi 20 px-es ív (a Figma-
+  // méretben, telefonon 14). A telefonképernyők (app-videók) saját sarokíve (round) megmarad: az a telefon formája
+  const radius = IMG_ROUND ? (mob ? 14 : 20 * f) : 0;
   const G = Math.max(64, vh * 0.12), Gr = mob ? Math.max(28, vh * 0.04) : Math.max(24, 36 * f);   // szakaszok és galéria-sorok köze
   // a képek közé tett szöveg-blokkok előtt és után kisebb köz (Patrik: „legyen kisebb a köz a kép és a szövegek között”)
   const Gt = Math.max(36, G * 0.45);
