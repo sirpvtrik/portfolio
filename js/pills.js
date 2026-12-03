@@ -170,6 +170,7 @@ PROJECTS.forEach((p, i) => {
   holder.position.y = baseY;
   stack.add(holder);
   pills.push({ holder, spin, glass, back, mat: glassMat, canvas: c, tex, lf, lb, img, rv: 0, baseY, angle: i * 0.5 + 0.35, y: baseY, z: 0, s: 1, hv: 0, push: 0,
+    fv: 1, fy: 0, yLast: baseY,      // szűrő: látszik-e (0 … 1), az átrendeződés eltolása, a legutóbbi hely (a kieső ott megy össze)
     dy: 0, dvy: 0, dz: 0, drz: 0, dvrz: 0, ds: 1, delay: 0 });   // d*: leesés / visszaesés (dz: hátra, a projekt-kártyák mögé)
 });
 
@@ -179,6 +180,46 @@ if (document.fonts && document.fonts.load) {
   Promise.all([document.fonts.load('500 100px Nohemi', names), document.fonts.load('400 40px Nohemi', cats)])
     .then(() => pills.forEach((pl, i) => { drawLabel(pl.canvas, PROJECTS[i]); pl.tex.needsUpdate = true; }))
     .catch(() => {});
+}
+
+/* ---------- Kategória-szűrő (Patrik: „bepipálható szűrő … kategóriánként van bontva, pl. print, video”; js/filter.js) ----------
+   A toronyban csak a kiválasztott kategóriák pilljei maradnak (semmi bejelölve = mind). A látható pillek sorrendje az
+   eredeti (ord), a helyük a sorszámukból jön. Ha VIEW_N-nél többen vannak, marad a végtelen dob; ha kevesebben, véges
+   lista, a görgetés a két végén megáll (különben a kevés pill a hurok varratán eltűnne). Váltáskor a kieső pillek a
+   helyükön összemennek, a megmaradók a régi helyükről rugósan úsznak az újra, és a középen álló pill középen marad. */
+let ord = PROJECTS.map((_, i) => i), slotOf = ord.slice(), filt = null;
+export const pillShown = i => slotOf[i] >= 0;
+const loopOn = () => ord.length > VIEW_N;
+const baseOf = i => (START - slotOf[i]) * SP;
+const scrollMin = () => -START * SP, scrollMax = () => (ord.length - 1 - START) * SP;   // véges listánál
+function yOf(i) {                                   // a pill helye a dobon (a hurokban körbe; a szűrő szerinti sorszámból)
+  const y = baseOf(i) + scrollPos;
+  if (!loopOn()) return y;
+  const L = ord.length * SP, H = L / 2;
+  return ((y + H) % L + L) % L - H;
+}
+export function setFilter(cats) {
+  const next = cats && cats.size ? new Set(cats) : null;
+  const old = pills.map((pl, i) => (pillShown(i) ? yOf(i) : null));
+  // a horgony: a középhez legközelebbi, továbbra is látható pill (ha a középső kiesik, a hozzá legközelebbi megmaradó)
+  let anchor = -1, best = 1e9;
+  pills.forEach((pl, i) => { if (old[i] !== null && (!next || next.has(PROJECTS[i].cat)) && Math.abs(old[i]) < best) { best = Math.abs(old[i]); anchor = i; } });
+  filt = next;
+  ord = PROJECTS.map((_, i) => i).filter(i => !filt || filt.has(PROJECTS[i].cat));
+  if (!ord.length) { filt = null; ord = PROJECTS.map((_, i) => i); }
+  slotOf = PROJECTS.map(() => -1); ord.forEach((i, k) => { slotOf[i] = k; });
+  if (anchor < 0) anchor = ord[0];
+  scrollPos = -baseOf(anchor) + (old[anchor] !== null ? old[anchor] : 0); scrollVel = 0;
+  scrollPos = Math.round(scrollPos / SP) * SP;     // pontosan egy pillre álljon (a horgony a helyén vagy a közepén)
+  if (!loopOn()) scrollPos = Math.max(scrollMin(), Math.min(scrollMax(), scrollPos));
+  const YV = VIEW_N * SP / 2;
+  pills.forEach((pl, i) => {
+    if (!pillShown(i)) return;
+    if (old[i] === null) { pl.fy = 0; pl.fv = Math.min(pl.fv, 0.001); return; }   // újonnan jön: a helyén nő ki
+    const d = old[i] + pl.fy - yOf(i);
+    pl.fy = Math.abs(d) < YV * 1.6 ? d : 0;        // a hurok túloldalára kerülne: nem repül át a képen, a helyén nő ki
+    if (!pl.fy && Math.abs(d) >= YV * 1.6) pl.fv = 0.001;
+  });
 }
 
 /* ---------- Depth csúszka: a pill-geometria újraépítése (legfeljebb kockánként egyszer) ---------- */
@@ -248,7 +289,7 @@ canvas.addEventListener('pointerup', e => {
   ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   camera.layers.set(0);
   ray.setFromCamera(ndc, camera);
-  const hit = ray.intersectObjects(hitTargets, false)[0];
+  const hit = ray.intersectObjects(hitTargets, false).find(h => pillShown(h.object.userData.index));
   if (hit) selectPill(hit.object.userData.index);
 });
 canvas.addEventListener('pointercancel', endDrag);
@@ -264,7 +305,7 @@ canvas.addEventListener('pointerdown', e => {
   ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   camera.layers.set(0);
   ray.setFromCamera(ndc, camera);
-  pointerIn = !!ray.intersectObjects(hitTargets, false)[0];
+  pointerIn = !!ray.intersectObjects(hitTargets, false).find(h => pillShown(h.object.userData.index));
 });
 
 /* ---------- Kiválasztás: a többi pill hátrahúzódik a sötétbe, a kiválasztott összehúzódik; vissza: felülről beesnek ----------
@@ -275,7 +316,10 @@ export function onSelect(fn) { onSelectFn = fn; }
 export const selectedIndex = () => selected;
 // a halomból nyitott projekt: ez lesz a kiválasztott (a többi a halomba kerül), és a torony úgy fordul, hogy visszatéréskor
 // ez a pill álljon középen (oda csukódik vissza a projekt teste)
-export function reselectPill(i) { selected = i; scrollPos = -pills[i].baseY; scrollVel = 0; }
+export function reselectPill(i) {
+  if (!pillShown(i)) setFilter(null);              // a halomból nyitott projekt nincs a szűrőben (nem fordulhat elő): mind látszik
+  selected = i; scrollPos = -baseOf(i); scrollVel = 0;
+}
 function selectPill(i) {
   mode = 'leaving'; selected = i; modeT = 0;
   scrollVel = 0; dragging = false; pointerIn = false;
@@ -284,10 +328,9 @@ function selectPill(i) {
   // lágyan gyorsulva és lassulva (a hover-szétcsúszásból folytatva), mélység és zsugorodás nélkül; a kiválasztott közben
   // kinyílik a projekt-oldallá. Csak egyszer esnek le, a lap végén, a halomba (heap.js). Előtte: hátrahúzódtak a sötétbe
   // (szétnyíltak, hátrébb süllyedtek, összementek), még előtte kis felugrás után lefelé és hátra zuhantak.
-  const LOOP = N * SP, YMAX = LOOP / 2, wrapY = y => ((y + YMAX) % LOOP + LOOP) % LOOP - YMAX;
-  const yi = wrapY(pills[i].baseY + scrollPos);
+  const yi = yOf(i);
   pills.forEach((pl, j) => {
-    const dd = wrapY(pl.baseY + scrollPos) - yi;               // fent +, lent −
+    const dd = (pillShown(j) ? yOf(j) : pl.yLast) - yi;         // fent +, lent −
     pl.dvy = 0; pl.dvrz = 0;
     pl.dy0 = pl.dy + (j === i ? 0 : pl.push); if (j !== i) pl.push = 0;   // a hover-szétcsúszás helyéről indul (nem ugrik vissza)
     pl.sp = j === i ? 0 : (dd >= 0 ? 1 : -1) * (visH * 0.62 + PH * 1.6);
@@ -351,7 +394,7 @@ export function updatePills(dt) {
   if (pointerIn && mode === 'tower') {
     camera.layers.set(0);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(hitTargets, false)[0];
+    const hit = ray.intersectObjects(hitTargets, false).find(q => pillShown(q.object.userData.index) && pills[q.object.userData.index].fv > 0.5);
     if (hit) h = hit.object.userData.index;
   }
   if ((dragging && dragMoved > 6) || Math.abs(scrollVel) > 2.5) h = -1;   // görgetés közben nincs kiemelés
@@ -367,23 +410,26 @@ export function updatePills(dt) {
   if (!dragging) {
     scrollPos += scrollVel * dt;
     scrollVel *= Math.exp(-dt * 3.2);
-    if (Math.abs(scrollVel) < 0.8) {                         // finoman ráugrik a legközelebbi pillre
-      const snap = Math.round(scrollPos / SP) * SP;
+    const lo = loopOn() ? -Infinity : scrollMin(), hi = loopOn() ? Infinity : scrollMax();
+    if (scrollPos < lo || scrollPos > hi) {                  // véges lista (szűrő): a végén rugósan visszaáll
+      scrollVel += ((scrollPos < lo ? lo : hi) - scrollPos) * 40 * dt;
+      scrollVel *= Math.exp(-dt * 6);
+    } else if (Math.abs(scrollVel) < 0.8) {                  // finoman ráugrik a legközelebbi pillre
+      const snap = Math.max(lo, Math.min(hi, Math.round(scrollPos / SP) * SP));
       scrollVel += (snap - scrollPos) * 22 * dt;
       scrollVel *= Math.exp(-dt * 5);
     }
   }
-  const LOOP = N * SP, YMAX = LOOP / 2;
-  const YV = Math.min(YMAX, VIEW_N * SP / 2);   // a dob látható fele: ennél távolabb a pillek összezsugorodnak és eltűnnek (mint 7 pillnél)
-  const wrapY = y => ((y + YMAX) % LOOP + LOOP) % LOOP - YMAX;
+  // a dob látható fele: ennél távolabb a pillek összezsugorodnak és eltűnnek (mint 7 pillnél); a hurok a szűrt pillekből áll
+  const YV = loopOn() ? Math.min(ord.length * SP / 2, VIEW_N * SP / 2) : VIEW_N * SP / 2;
   const speed = Math.min(Math.abs(scrollVel), 12);
   const spinSpeed = (S.spin / 100) * 0.75 + speed * 0.4;
   const any = hovered >= 0;
-  const yh = any ? wrapY(pills[hovered].baseY + scrollPos) : 0;
+  const yh = any ? yOf(hovered) : 0;
   let centerIdx = -1;                               // érintőképernyőn: a középen nyugvó pill
   if (touchUI && mode === 'tower' && !dragging && Math.abs(scrollVel) < 0.6) {
     let best = 1e9;
-    pills.forEach((pl, i) => { const a = Math.abs(wrapY(pl.baseY + scrollPos)); if (a < best) { best = a; centerIdx = i; } });
+    pills.forEach((pl, i) => { if (!pillShown(i)) return; const a = Math.abs(yOf(i)); if (a < best) { best = a; centerIdx = i; } });
     if (best > SP * 0.3) centerIdx = -1;
   }
   pills.forEach((pl, i) => {
@@ -394,7 +440,13 @@ export function updatePills(dt) {
       pl.angle += spinSpeed * dt * (any ? 0.35 : 1);
       if (pl.angle > TAU * 1000) pl.angle -= TAU * 1000;
     }
-    const yw = wrapY(pl.baseY + scrollPos);
+    // szűrő: a látható pill a sorszámából számolt helyén (az átrendeződés eltolása rugósan elfogy), a kieső a legutóbbi
+    // helyén megy össze
+    const on = pillShown(i);
+    pl.fv = damp(pl.fv, on ? 1 : 0, on ? 5 : 9, dt);
+    pl.fy = damp(pl.fy, 0, 5.5, dt);
+    const yw = on ? yOf(i) + pl.fy : pl.yLast;
+    if (on) pl.yLast = yw;
     const dy = yw - yh;
     const target = any && !isH ? Math.sign(dy) * (0.36 + 0.14 / Math.max(1, Math.abs(dy) / SP)) : 0;
     pl.push = damp(pl.push, target, 6, dt);
@@ -416,7 +468,9 @@ export function updatePills(dt) {
     const fade = 1 - THREE.MathUtils.smoothstep(r, 0.8, 1.0);
     const rise = pillRise(i) * visH;                 // belépés: alulról úszik fel a hullámokkal együtt (js/entrance.js)
     pl.holder.position.set(0, yw + pl.push + pl.dy - rise, pl.z - depth * 1.8 + pl.dz);
-    pl.holder.scale.setScalar(Math.max(0.0001, pl.s * (1 - depth * 0.35) * fade * pl.ds));
+    const fvE = pl.fv * pl.fv * (3 - 2 * pl.fv);
+    pl.holder.scale.setScalar(Math.max(0.0001, pl.s * (1 - depth * 0.35) * fade * pl.ds * fvE));
+    pl.holder.visible = fvE > 0.002;
     pl.holder.rotation.x = -(Math.max(-1, Math.min(1, yw / YV))) * 0.5 - scrollVel * 0.025;
     pl.holder.rotation.z = pl.drz;
     pl.spin.rotation.y = pl.angle;

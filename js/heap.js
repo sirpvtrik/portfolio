@@ -5,7 +5,7 @@
 // Itt nem forognak; a hover ugyanúgy kinyitja a projektképet, és a pillek húzhatók, dobhatók.
 // A torony pilljeit (pills.js) mozgatja, amíg a projekt nyitva van (mode 'away'); a kiválasztott pill nincs a halomban.
 import { PW, PH } from './config.js';
-import { pills, stack, selectedIndex, mode } from './pills.js';
+import { pills, stack, selectedIndex, mode, pillShown } from './pills.js';
 import { camera } from './scene.js';
 import { damp } from './util.js';
 
@@ -55,7 +55,8 @@ function build() {
     M.Bodies.rectangle(width / 2 + T / 2, floor - H / 2, T, H, wall),                  // jobb fal
   ]);
   // véletlen sorrendben, a kép fölül, egymás fölött lépcsőzve hullanak le, véletlen szögben és pörgéssel
-  const list = pills.map((pl, i) => i).filter(i => i !== selectedIndex()).sort(() => Math.random() - 0.5);
+  // csak a szűrő szerint látható projektek pilljei hullanak le (js/filter.js)
+  const list = pills.map((pl, i) => i).filter(i => i !== selectedIndex() && pillShown(i)).sort(() => Math.random() - 0.5);
   const top = pageV - pillH;
   list.forEach((i, n) => {
     const x = (Math.random() - 0.5) * (width - pillW);
@@ -161,7 +162,7 @@ export function updateHeap(dt, v, on, canSpawn = true) {
   stack.position.set(0, 0, 0); stack.rotation.set(0, 0, 0); stack.scale.setScalar(1);
   // oldal-pixel → világ (a kamera perspektívája miatt a kicsit előrébb lévő síkon visszaszorozva)
   const k = cfg.k, pc = (camera.position.z - HEAP_Z) / camera.position.z, hs = cfg.pillW * k / PW;
-  pills.forEach((pl, i) => { if (i === selectedIndex()) pl.holder.visible = false; });
+  pills.forEach((pl, i) => { if (i === selectedIndex() || !pillShown(i)) pl.holder.visible = false; });
   bodies.forEach(b => {
     const pl = pills[b.plIndex], isH = b.plIndex === hovered;
     pl.holder.visible = true;

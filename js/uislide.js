@@ -1,11 +1,12 @@
 // A sarokelemek becsúszása (Patrik: „a gombok a széleken oldalról csússzanak be, ha a pillek feljöttek”): a lejátszó
-// balról, a névjegy és a nyelvváltó jobbról. A dobozokat CSS-transzformmal toljuk; az üvegüket a WebGL a DOM-helyükből
+// és a szűrő balról, a névjegy és a nyelvváltó jobbról. A dobozokat CSS-transzformmal toljuk; az üvegüket a WebGL a DOM-helyükből
 // rajzolja, így az is velük csúszik. A helyükre érve a transzformot levesszük: a transzform külön réteget képezne,
 // és a gomb-ikonok difference keverése (lásd CLAUDE.md) csak a rétegen belül hatna.
 import { uiSlide } from './entrance.js';
 
 const items = [
   { el: document.getElementById('pl'), side: -1, lag: 0 },
+  { el: document.getElementById('flt'), side: -1, lag: 0.06 },     // a kategória-szűrő bal fent
   { el: document.getElementById('ct'), side: 1, lag: 0.08 },
   { el: document.getElementById('lg'), side: 1, lag: 0.04 },
 ].filter(o => o.el);
