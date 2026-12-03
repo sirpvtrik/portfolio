@@ -857,11 +857,13 @@ export function drumTap(x, y) {
     const n = TST.input.value.length; try { TST.input.setSelectionRange(n, n); } catch (_) {}
     return true;
   }
-  // a galéria képére kattintva / koppintva nagyban nyílik (lightbox.js); csak a betöltött, a pálya sík részén álló képre
+  // bármelyik képre / videóra (borító, nagy képek, képsor, galéria, app-képernyők) kattintva / koppintva nagyban nyílik
+  // (lightbox.js; Patrik: „az összes képet meg lehessen nézni nagyban, ne csak az Oldalra fújvás galériánál”; előtte csak
+  // a galéria-kártyák); csak a betöltött, a pálya sík részén álló képre
   if (!DL) return false;
   for (const q of items) {
     const sc = q.scr;
-    if (!q.it.gal || !sc || !q.holder.visible || !q.loaded) continue;
+    if (q.it.kind !== 'img' || !sc || !q.holder.visible || !q.loaded) continue;
     if (Math.abs(sc.cy - DL.vh / 2) > DL.A + sc.h * 0.25) continue;
     if (Math.abs(x - sc.cx) <= sc.w / 2 && Math.abs(y - sc.cy) <= sc.h / 2) { lbOpen(q); return true; }
   }
@@ -2019,7 +2021,7 @@ export function updateDrum(dt, s, closing, sRaw = s) {
       } else if (o.tlX || o.tlY) { o.tlX *= Math.exp(-dt * 4); o.tlY *= Math.exp(-dt * 4); rx -= o.tlX; ry += o.tlY; }
       o.holder.rotation.x = rx; o.holder.rotation.y = ry;
       o.holder.position.set(((X !== null ? 0 : xNow + sp) + fx) * k, fy * k, -ur * Math.sin(rx) * k);
-      if (it.gal) o.scr = { cx: DL.vw / 2 + xNow + sp + fx, cy: DL.vh / 2 - ur - fy, w: iw, h: ih };   // a kártya helye a képernyőn (a nagyításhoz)
+      if (it.kind === 'img') o.scr = { cx: DL.vw / 2 + (X !== null ? X : xNow + sp) + fx, cy: DL.vh / 2 - ur - fy, w: iw, h: ih };   // a kép helye a képernyőn (a nagyításhoz)
       // belemerüléskor a többi tartalom elhalványul (csak a kép és körülötte a hullám marad); a fókusz-képek és a galéria
       // kicsiben / érkezőben halványabbak
       let a = ca * (it.imm ? 1 : 1 - immE) * focA;

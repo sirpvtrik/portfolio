@@ -1,5 +1,5 @@
-// Nagyítás (Patrik: „meg is lehessen nyitni őket nagyban, addig a háttér pedig elblúrröl üvegesen”): a galéria képére
-// kattintva (koppintva) a kép a kártya helyéről rugósan, folyékonyan megnő a képernyő közepére, mögötte az egész oldal
+// Nagyítás (Patrik: „meg is lehessen nyitni őket nagyban, addig a háttér pedig elblúrröl üvegesen”): a projekt-oldal
+// bármelyik képére / videójára (előtte csak a galériáéra) kattintva (koppintva) a kép a kártya helyéről rugósan, folyékonyan megnő a képernyő közepére, mögötte az egész oldal
 // üvegesen elmosódik (sötétebb, halvány fehér fátyollal, a kép körül lágy árnyékkal). Kattintás / koppintás, Esc vagy
 // görgetés csukja: a kép visszaúszik a helyére, a háttér kitisztul.
 // WebGL-ben, nem DOM-ban: így a saját kurzor (6-os réteg) továbbra is legfelül marad. A kész kép (a lejátszó üvegéig)
@@ -41,16 +41,25 @@ const compFS = `uniform sampler2D uTex; uniform float uK, uSh; uniform vec4 uRec
     gl_FragColor = vec4(c, uK);
   }`;
 const imgVS = 'uniform vec4 uR; varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(uR.xy + position.xy * uR.zw, 0.0, 1.0); }';
-const imgFS = `uniform sampler2D uMap; uniform float uA, uFlip; varying vec2 vUv;
-  void main() { vec4 t = texture2D(uMap, uFlip > 0.5 ? vec2(vUv.x, 1.0 - vUv.y) : vUv); gl_FragColor = vec4(t.rgb, uA * t.a); }`;
+// uRR: a kép mérete és sarokíve (px); a telefonképernyők (app-videók) sarka lekerekített, mint a kártyán (az MP4 sarka fekete)
+const imgFS = `uniform sampler2D uMap; uniform float uA, uFlip; uniform vec3 uRR; varying vec2 vUv;
+  void main() {
+    vec4 t = texture2D(uMap, uFlip > 0.5 ? vec2(vUv.x, 1.0 - vUv.y) : vUv);
+    float m = 1.0;
+    if (uRR.z > 0.5) {
+      vec2 q = abs((vUv - 0.5) * uRR.xy) - uRR.xy * 0.5 + uRR.z;
+      m = clamp(0.5 - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRR.z), 0.0, 1.0);
+    }
+    gl_FragColor = vec4(t.rgb, uA * t.a * m);
+  }`;
 const mk = (fs, u) => new THREE.ShaderMaterial({ vertexShader: fsVS, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false });
 const blurM = mk(blurFS, { uTex: { value: null }, uDir: { value: new THREE.Vector2() } });
 const compM = mk(compFS, { uTex: { value: rtB.texture }, uK: { value: 0 }, uSh: { value: 40 }, uRect: { value: new THREE.Vector4() }, uRes: { value: new THREE.Vector2(1, 1) } });
 compM.transparent = true;
 const imgM = new THREE.ShaderMaterial({ vertexShader: imgVS, fragmentShader: imgFS, transparent: true, depthTest: false, depthWrite: false,
-  uniforms: { uMap: { value: null }, uA: { value: 0 }, uFlip: { value: 0 }, uR: { value: new THREE.Vector4() } } });
+  uniforms: { uMap: { value: null }, uA: { value: 0 }, uFlip: { value: 0 }, uR: { value: new THREE.Vector4() }, uRR: { value: new THREE.Vector3() } } });
 const nameM = new THREE.ShaderMaterial({ vertexShader: imgVS, fragmentShader: imgFS, transparent: true, depthTest: false, depthWrite: false,
-  uniforms: { uMap: { value: null }, uA: { value: 0 }, uFlip: { value: 0 }, uR: { value: new THREE.Vector4() } } });
+  uniforms: { uMap: { value: null }, uA: { value: 0 }, uFlip: { value: 0 }, uR: { value: new THREE.Vector4() }, uRR: { value: new THREE.Vector3() } } });
 const nameCv = document.createElement('canvas'), nameTex = new THREE.CanvasTexture(nameCv);
 nameTex.minFilter = THREE.LinearFilter; nameTex.generateMipmaps = false;
 nameM.uniforms.uMap.value = nameTex;
@@ -186,6 +195,8 @@ overlay.render = () => {
     quad.material = imgM;
     imgM.uniforms.uA.value = 1;                           // csukáskor sem halványul: pontosan a kártya helyére ér, ott cserélődik
     imgM.uniforms.uR.value.set(cx / cw * 2 - 1, 1 - cy / ch * 2, w / cw, h / ch);
+    const rr = o.it.radius && o.it.w ? o.it.radius / o.it.w * w : 0;   // a sarokív a kép szélességével arányos
+    imgM.uniforms.uRR.value.set(w * pr, h * pr, rr * pr);
     renderer.render(scn, cam);
   }
   // 5) a neve alatta, balra igazítva (telefonon középen)
