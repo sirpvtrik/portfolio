@@ -80,6 +80,7 @@ export const PROJECTS = [
         { src: 'assets/projects/zsebkonyv/poszterek-32.webp', name: 'Cat Piss' },
         { src: 'assets/projects/zsebkonyv/poszterek-34.webp', name: 'Guava' },
         { src: 'assets/projects/zsebkonyv/poszterek-35.webp', name: 'Sour Diesel' },
+        { src: 'assets/projects/zsebkonyv/poszterek-purple-dragon.webp', name: 'Purple Dragon' },   // Patrik később küldte: az utolsó sorba
       ],
     } },
   { id: 'P04', name: 'Digitális pokol', cat: 'Print', meta: '', image: 'assets/projects/digitalis-pokol/cover.webp', focus: [0.58, 0.48],
