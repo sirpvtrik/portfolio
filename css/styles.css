@@ -44,7 +44,7 @@ html, body { height: 100%; background: var(--bg); color: var(--fg); overflow: hi
 .flt, .flt * { cursor: none; }
 .flt-h { position: absolute; left: 0; top: 0; width: 57.6px; height: 57.6px; padding: 0; border: 0; border-radius: 28.8px; background: none; color: #f2f2f2; font: inherit; pointer-events: auto; }
 .flt.open .flt-h { width: var(--fw, 130px); }
-.flt-h svg { position: absolute; left: 16.8px; top: 16.8px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; transition: fill .25s ease; }
+.flt-h svg { position: absolute; left: 20.8px; top: 20.8px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; transition: fill .25s ease; }
 .flt.on .flt-h svg { fill: currentColor; }        /* szűrés közben a tölcsér kitöltött */
 .flt-t { position: absolute; left: 50.8px; top: 28.8px; transform: translateY(-46%); line-height: 1; white-space: nowrap; }
 .flt-i { position: absolute; left: 0; right: 0; height: 31px; color: #aaa; transition: color .2s ease; }

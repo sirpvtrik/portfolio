@@ -29,7 +29,7 @@ const sel = new Set();
 const box = document.createElement('div'); box.className = 'flt-in';
 const head = document.createElement('button');
 head.type = 'button'; head.className = 'flt-h'; head.setAttribute('aria-expanded', 'false');
-head.innerHTML = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54z"/></svg><span class="flt-t"></span>';
+head.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54z"/></svg><span class="flt-t"></span>';
 const title = head.querySelector('.flt-t');
 box.append(head); flt.append(box);
 const part = el => { el.style.opacity = 0; el.style.visibility = 'hidden'; return { el, v: 0 }; };
