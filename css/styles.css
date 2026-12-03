@@ -137,16 +137,16 @@ html, body { height: 100%; background: var(--bg); color: var(--fg); overflow: hi
 .meta b { font-family: var(--display); font-weight: 500; font-size: 17px; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
 .meta input[type=range] { width: 100%; height: 10px; margin: 0; accent-color: var(--fg); cursor: pointer; }
 .meta input[type=range]:disabled { opacity: .35; cursor: default; }
-.cb { position: absolute; top: 76px; width: 64px; height: 64px; border: 0; border-radius: 50%; background: transparent; color: var(--fg); display: grid; place-items: center; cursor: pointer; }
+.cb { position: absolute; top: 76px; width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--fg); display: grid; place-items: center; cursor: pointer; }
 .cb svg { width: 15px; height: 15px; fill: currentColor; }
 .cb:hover { background: rgba(255,255,255,.06); }
 .cb:focus-visible, .spk:focus-visible, .c-vol:focus-visible { outline: 1px solid var(--fg); outline-offset: 2px; }
 .c-prev { left: 0; } .c-play { left: 86px; } .c-next { left: 172px; }
 .c-vol { position: absolute; left: 6px; top: 158px; width: 224px; height: 52px; border-radius: 999px; cursor: ew-resize; touch-action: none; }
 .vol-fill { height: 100%; width: 80%; min-width: 52px; border-radius: 999px; background: #dcdcde; box-shadow: inset 0 1px 0 rgba(255,255,255,.7); }
-.spk { position: absolute; left: 16px; top: 168px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: #e8e8ea; display: grid; place-items: center; cursor: pointer; pointer-events: auto;
+.spk { position: absolute; left: 16px; top: 168px; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: #e8e8ea; display: grid; place-items: center; cursor: pointer; pointer-events: auto;
   transition: color .3s ease; }
-.spk svg { width: 17px; height: 17px; fill: currentColor; }
+.spk svg { width: 17px; height: 17px; fill: currentColor; }  /* padding: 0 kell: az iOS Safari gomb-paddingje mellett a 17 px-es ikon nem fért el a 32 px-es gombban, és jobbra csúszott (Patrik) */
 @media (prefers-reduced-motion: reduce) { .spk, .pl-c > * { transition-duration: .01s !important; transition-delay: 0s !important; } }
 
 /* Névjegy-blob jobb felül (Figma: Frame 9; js/contact.js): csukva a fotó egy üvegkörben, kinyitva a lejátszóhoz hasonlóan

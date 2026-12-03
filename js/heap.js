@@ -28,14 +28,16 @@ let drag = null, hovered = -1, pageV = 0, ptr = null;
 // Kattintás (koppintás) a halom egy pilljére: az a projekt nyílik meg, a pillből kinőve (project.js). A húzástól az különbözteti
 // meg, hogy alig mozdult és rövid volt. keep: a kiválasztott pill a halom elhalványulása alatt is látszik (abból nő ki)
 let pickFn = null, keep = -1;
+let pillW = 0;                              // a halom pilljeinek szélessége (oldal-pixel): a build() számolja, hogy a halom ne érjen a gombig
 export function onHeapPick(fn) { pickFn = fn; }
 export function heapKeep(i) { keep = i; }
 export const heapDebug = () => ({ v: pageV, vw: cfg && cfg.vw, bodies: bodies.map(b => ({ i: b.plIndex, x: b.position.x, y: b.position.y })) });   // (hibakereséshez)
 
-// cfg: { floor, width, k, vh, vw, pillW } (oldal-pixelben: x a képernyő közepétől, y a lap tetejétől)
+// cfg: { floor, width, k, vh, vw, pillW, ceil } (oldal-pixelben: x a képernyő közepétől, y a lap tetejétől; ceil: a GET IN
+// TOUCH gomb alja, eddig nőhet a halom)
 // ha a méretek nem változtak (pl. a Depth csúszka építi újra a kártyákat), a halom marad; átméretezéskor újra lehullanak
 export function setupHeap(c) {
-  if (cfg && c.width === cfg.width && c.floor === cfg.floor && c.pillW === cfg.pillW && c.vw === cfg.vw && c.vh === cfg.vh) return;
+  if (cfg && c.width === cfg.width && c.floor === cfg.floor && c.pillW === cfg.pillW && c.ceil === cfg.ceil && c.vw === cfg.vw && c.vh === cfg.vh) return;
   resetHeap();
   cfg = c;
 }
@@ -45,7 +47,7 @@ export function resetHeap() {
 }
 
 function build() {
-  const M = window.Matter, { floor, width, pillW } = cfg, pillH = pillW * PH / PW;
+  const M = window.Matter, { floor, width } = cfg;
   engine = M.Engine.create({ gravity: { x: 0, y: 1, scale: 0.0019 }, positionIterations: 10, velocityIterations: 8, constraintIterations: 6 });
   const wall = { isStatic: true, friction: 0.5 };
   const T = 2000, H = 20000;
@@ -57,6 +59,13 @@ function build() {
   // véletlen sorrendben, a kép fölül, egymás fölött lépcsőzve hullanak le, véletlen szögben és pörgéssel
   // csak a szűrő szerint látható projektek pilljei hullanak le (js/filter.js)
   const list = pills.map((pl, i) => i).filter(i => i !== selectedIndex() && pillShown(i)).sort(() => Math.random() - 0.5);
+  // a halom ne nőjön a GET IN TOUCH gombig (Patrik: telefonon belelógott): a halom magassága nagyjából a pillek összterülete /
+  // a szélesség (0,55: a véletlen halom ritkasága, iPhone-méreten mérve); ha a megadott méretű pillekből túl magas lenne,
+  // kisebbek lesznek (legfeljebb a képernyő 1/3,3-áig, alatta pixelesek). Szűrésnél, kevesebb pillnél maradhatnak nagyok.
+  const room = cfg.ceil != null ? Math.max(0, floor - cfg.ceil - 16) : Infinity;
+  const fit = Math.sqrt(room * 0.9 * width / (0.553 * Math.max(1, list.length)));
+  pillW = Math.max(Math.min(cfg.pillW, width / 3.3), Math.min(cfg.pillW, fit));
+  const pillH = pillW * PH / PW;
   const top = pageV - pillH;
   list.forEach((i, n) => {
     const x = (Math.random() - 0.5) * (width - pillW);
@@ -161,7 +170,7 @@ export function updateHeap(dt, v, on, canSpawn = true) {
   stack.visible = a > 0.002 || keep >= 0;
   stack.position.set(0, 0, 0); stack.rotation.set(0, 0, 0); stack.scale.setScalar(1);
   // oldal-pixel → világ (a kamera perspektívája miatt a kicsit előrébb lévő síkon visszaszorozva)
-  const k = cfg.k, pc = (camera.position.z - HEAP_Z) / camera.position.z, hs = cfg.pillW * k / PW;
+  const k = cfg.k, pc = (camera.position.z - HEAP_Z) / camera.position.z, hs = pillW * k / PW;
   pills.forEach((pl, i) => { if (i === selectedIndex() || !pillShown(i)) pl.holder.visible = false; });
   bodies.forEach(b => {
     const pl = pills[b.plIndex], isH = b.plIndex === hovered;

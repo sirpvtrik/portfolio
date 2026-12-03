@@ -651,7 +651,9 @@ export function drumLayout(o) {
   const ofs = Math.min(128 * vw / 1440, vh * 0.17, (vw * (mob ? 0.9 : 0.92)) / maxW100 * 100);   // Figma: Nohemi Bold 128 / 1,15
   const olh = ofs * 1.15, oth = oLines.length * olh;
   const pMax = Math.max(0, sExit + vh + oth / 2);                               // a lap vége (lap-pixelben)
-  const ycText = pMax - vh * 0.14;                                             // a lap végén a szöveg a közép fölött áll
+  // a lap végén a szöveg a közép fölött áll; telefonon feljebb, közvetlenül a sarok-gombok alatt (~104 px-től), hogy a
+  // lehullott pilleknek maradjon hely a gomb alatt (Patrik: „a pillek eshetnek lejjebb, ne lógjon bele a GET IN TOUCH-ba”)
+  const ycText = mob ? Math.min(pMax - vh * 0.14, pMax - vh / 2 + 104 + oth / 2) : pMax - vh * 0.14;
   measure.font = `700 ${ofs}px ${FONT}`;
   const osp = measure.measureText(' ').width;
   oLines.forEach((line, li) => {
@@ -679,7 +681,7 @@ export function drumLayout(o) {
   const pinH = (pn, s) => R(s - pn.sAt + pZ / 2) - R(s - pn.sAt - pn.len + pZ / 2);     // a rögzítésben megtett út (0 … len)
   const pageOf = s => { let p = s; for (const pn of pins) p -= pinH(pn, s); return p; };
   return { vw, vh, k, mob, f, A, Rc, Ax, Rx, Lx, items, pins, pZ, pinH, pageOf, sMax: pMax + acc, pMax, outro,
-    heap: { floor, width: vw, k, vh, vw, pillW } };
+    heap: { floor, width: vw, k, vh, vw, pillW, ceil: outro.btnYc + vh / 2 + outro.btnH / 2 } };   // ceil: a gomb alja (oldal-pixel, a lap tetejétől)
 }
 
 /* ---------- Rajzolók ---------- */
