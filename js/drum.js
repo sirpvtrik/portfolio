@@ -1518,6 +1518,18 @@ function makeItem(it, k) {
       o.redraw();
       const gm = new THREE.MeshBasicMaterial({ map: gtex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
       clipped(gm, null);
+      // hullámzó fény (Patrik: „a felizzó neve hullámban pulzáljon … átmenetesen”): a fényudvar erőssége a név mentén
+      // lágy, balról jobbra futó hullám (240 px hullámhossz, 1,7 s-os ütem), így a betűk egymás után, átmenettel
+      // izzanak fel és halványulnak le; a hover kezdetén a bal szélről indul (uWt: a hover óta eltelt idő)
+      const wu = { uWt: { value: 0 }, uWw: { value: it.w }, uWk: { value: 1 } }, cb = gm.onBeforeCompile;
+      gm.onBeforeCompile = sh => {
+        cb(sh); Object.assign(sh.uniforms, wu);
+        sh.fragmentShader = 'uniform float uWt, uWw, uWk;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+          float wv = 0.5 + 0.5 * sin(6.2832 * (uWt / 1.7 - vUv.x * uWw / 240.0) - 1.5708);
+          gl_FragColor.a *= mix(1.0, 0.18 + 0.82 * wv * wv * (3.0 - 2.0 * wv), uWk);`);
+      };
+      gm.customProgramCacheKey = () => 'drumClipWave';
+      o.waveU = wu;
       const m = onLayer(new THREE.Mesh(o.geo, gm), LAYER_BG); m.position.z = 0.001; m.renderOrder = 2; m.frustumCulled = false;
       o.holder.add(m); o.glowMat = gm; o.texs.push(gtex);
     }
@@ -2029,6 +2041,10 @@ export function updateDrum(dt, s, closing, sRaw = s) {
         const im = it.of, ui = s - im.yc + (im.flD || 0);
         const over = hov && !lbActive() && Math.abs(hx - im.x - sp) < im.w / 2 && Math.abs(hy - ui) < im.h / 2 && Math.abs(ui) < DL.A + im.h / 2;
         o.hv = (o.hv || 0) + ((over ? 1 : 0) - (o.hv || 0)) * Math.min(1, dt * 7);
+        if (o.waveU) {                               // a hullám a hover kezdetétől fut; mozgáscsökkentésnél egyenletes fény
+          o.hvT = over || o.hv > 0.02 ? (o.hvT || 0) + dt : 0;
+          o.waveU.uWt.value = o.hvT; o.waveU.uWk.value = reduced ? 0 : 1;
+        }
         a = ca * (0.72 + 0.28 * o.hv) * (1 - immE) * focA;
       }
       // betöltés: amíg a kép / videó nem töltött be, és már egy ideje a képernyőn van (0,3 s), a helyőrző jön elő (pulzáló
@@ -2047,7 +2063,7 @@ export function updateDrum(dt, s, closing, sRaw = s) {
         if (o.lbHide) a = 0;                         // nagyítva (lightbox) a helyén nem látszik, a nagy kép onnan nő ki
       }
       o.mats.forEach(m => { m.opacity = a; });
-      if (o.glowMat) o.glowMat.opacity = ca * o.hv * 0.55 * (1 - immE) * focA;
+      if (o.glowMat) o.glowMat.opacity = ca * o.hv * (reduced ? 0.55 : 0.85) * (1 - immE) * focA;   // hullámmal a csúcs erősebb
     }
     if (o.video) {                                   // a közepéhez ért → egyszer lejátszódik; ha messze elment, vissza az elejére
       // az S-íven érkező telefonképernyő már akkor indul, amikor lent beér a képbe (kicsiben kezd felépülni, nagyban fejeződik be;
