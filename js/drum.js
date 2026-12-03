@@ -629,9 +629,10 @@ export function drumLayout(o) {
     const img = { kind: 'img', w: iw, h: chR, x, sx, src: srcOf(g), video: g && g.video, radius: asp && g.round ? iw * g.round : radius, yc, col, ncol: inRow,
       delay: mob ? 0 : (g && g.delay) || 0, gal: true, name: g && g.name ? g.name.toLocaleLowerCase('hu') : '' };
     // videós kártya (Patrik: „ami videós, az nem gördül addig tovább, míg le nem játszódott … de a többi tud pörögni
-    // közben”): a képernyő közepére érve ott marad, amíg lejátszódik, a sor többi képe (és a lap) tovább gördül; a kapu
-    // (drumGate, project.js) csak akkor állítja meg a görgetést, ha a következő sor már elérné (a helyét lent számoljuk:
-    // it.gateP, it.gateS). Előtte az egész lap megállt a videós sornál (vgate-rögzítés).
+    // közben”): a képernyő közepére érve ott marad, amíg lejátszódik, a sor többi képe (és a lap) tovább gördül; ha a
+    // következő sor már elérné, az lágyan maga előtt tolja (a határát lent számoljuk: it.gateP). A görgetés sosem áll meg
+    // (Patrik: „addig a többit lehessen továbbgörgetni”; előtte egy kapu ott megállította). Még előtte az egész lap
+    // megállt a videós sornál (vgate-rögzítés).
     if (img.video) { img.vhold = true; img.hBot = yc + chR / 2 + (named ? nSpan : 0); }
     items.push(img);
     if (img.name) {
@@ -681,8 +682,9 @@ export function drumLayout(o) {
   const pZ = vh * 0.22;
   let acc = 0;
   pins.forEach(pn => { pn.sAt = pn.at + acc; acc += pn.len; });
-  // a videós kártyák kapuja: a lap addig mehet tovább, amíg a következő tartalom (a következő sor, vagy a lap végén a
-  // kigördülő üvegtest alja) a középen várakozó kártya alá nem ér (egy kis közzel); gateP a lap terében, gateS a görgetésében
+  // a videós kártyák határa: a lap eddig mehet tovább úgy, hogy a kártya középen marad; ennél a következő tartalom (a
+  // következő sor, vagy a lap végén a kigördülő üvegtest alja) a középen várakozó kártya alá ér (egy kis közzel), innen
+  // az lágyan maga előtt tolja (gateP a lap terében)
   const gM = mob ? 24 : Math.max(36, vh * 0.05);
   items.forEach(it => {
     if (!it.vhold) return;
@@ -690,7 +692,6 @@ export function drumLayout(o) {
     items.forEach(q => { if (q !== it && !q.flat && q.kind !== 'label' && q.yc - q.h / 2 > it.hBot - 1) nxt = Math.min(nxt, q.yc - q.h / 2); });
     const hb = it.hBot - it.yc;                                            // a kártya (és a neve) alja a közepétől
     it.gateP = Math.max(it.yc, Math.min(it.yc + nxt - it.hBot - gM, sExit + vh / 2 - 10 - hb - gM));
-    it.gateS = it.gateP + pins.reduce((a, pn) => a + (pn.at <= it.gateP ? pn.len : 0), 0);
   });
   const R = t => t <= 0 ? 0 : t >= pZ ? t - pZ / 2 : pZ * (Math.pow(t / pZ, 3) - Math.pow(t / pZ, 4) / 2);
   const pinH = (pn, s) => R(s - pn.sAt + pZ / 2) - R(s - pn.sAt - pn.len + pZ / 2);     // a rögzítésben megtett út (0 … len)
@@ -883,18 +884,6 @@ export function drumTap(x, y) {
     if (Math.abs(x - sc.cx) <= sc.w / 2 && Math.abs(y - sc.cy) <= sc.h / 2) { lbOpen(q); return true; }
   }
   return false;
-}
-// a videós kártyák kapuja (Patrik: „ami videós, az nem gördül addig tovább, míg le nem játszódott”): a legközelebbi, még
-// le nem játszott videós kártya kapujának helye a görgetés terében (sp: a görgetés mostani helye; csak az előtte / nála lévők)
-export function drumGate(sp) {
-  if (!DL) return Infinity;
-  let g = Infinity;
-  for (const o of items) {
-    const it = o.it;
-    if (!it.vhold || o.gateDone) continue;
-    if (sp <= it.gateS + 1 && it.gateS < g) g = it.gateS;
-  }
-  return g;
 }
 export const drumTesterRect = () => TST.rect;
 // a fajta neve (Figma: Desktop – 24): kisbetűs Nohemi Light, fehér; a lap széle körül ráhagyás (it.pad). glow: ugyanez
@@ -1806,14 +1795,18 @@ export function updateDrum(dt, s, closing, sRaw = s) {
     const u = s - it.yc;
     // A videós kártya várakozása (it.vhold; Patrik: „nem megy tovább, míg le nem játszódik, de a többi tud pörögni
     // közben”): amíg a videója nem ért a végére, a képernyő közepén marad (uH: a kirajzolt helye; a lap közben tovább
-    // megy, H.off ennyivel marad le), csak alig mozdul fel (mint egy lap, amit valami visszatart). Lejátszva nem
-    // ugrik el magától (az utolsó kockáján nézhető): a görgetéssel együtt éri utol a sorát (lefelé görgetve gyorsabban
-    // megy, felfelé a sora ér vissza hozzá). Mozgáscsökkentésnél ugyanígy, csak a kis mozdulás nélkül.
+    // megy, H.off ennyivel marad le), csak alig mozdul fel (mint egy lap, amit valami visszatart). A görgetés nem áll
+    // meg (Patrik: „addig a többit lehessen továbbgörgetni”): ha a következő sor odaér (it.gateP), lágyan maga előtt
+    // tolja (a lemaradás a határ előtt w-nyi úton puhán telítődik, nem ütközik). Lejátszva nem ugrik el magától (az
+    // utolsó kockáján nézhető): a görgetéssel együtt éri utol a sorát (lefelé görgetve gyorsabban megy, felfelé a sora
+    // ér vissza hozzá). Mozgáscsökkentésnél ugyanígy, csak a kis mozdulás nélkül.
     let uH = u, hk = 0;
     if (it.vhold) {
       const H = o.hd || (o.hd = { off: 0, uP: u });
       const du = u - H.uP; H.uP = u;
-      if (!o.gateDone && !closing) H.off = Math.max(0, u);
+      const room = Math.max(0, it.gateP - it.yc), w = Math.min(vh * 0.15, room * 0.5);
+      const soft = x => x < room - w ? x : room - w + w * (1 - Math.exp(-(x - room + w) / Math.max(w, 1e-3)));
+      if (!o.gateDone && !closing) H.off = soft(Math.max(0, u));
       else if (H.off > 0) H.off = Math.max(0, H.off - Math.abs(du) * 0.6 - (closing ? vh * dt : 0));
       if (Math.abs(u - H.off) > vh * 1.5) H.off = 0;                    // messze a képen kívül: vissza a helyére
       hk = clamp(H.off / (vh * 0.04), 0, 1);

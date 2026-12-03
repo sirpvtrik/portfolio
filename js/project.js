@@ -17,7 +17,7 @@ import { setWavesCentered, setWaveColor } from './waves.js';
 import { damp } from './util.js';
 import { setupHeap, resetHeap, updateHeap, heapPointer, preloadHeap, heapSettled, onHeapPick, heapKeep } from './heap.js';
 import { openContact } from './contact.js';
-import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut, drumInStrip, drumTap, drumGate } from './drum.js';
+import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut, drumInStrip, drumTap } from './drum.js';
 import { lbOpenNow, lbClose, lbReset } from './lightbox.js';
 import { tr, onLang } from './lang.js';
 
@@ -48,7 +48,7 @@ let pillImg = null;                               // a kiválasztott pill projek
 let pp = null, morphT = 99, pillStart = null;    // a megnyúlt pill (teszt) és a kiinduló helyzete (a toronybeli pill)
 let s = 0, vel = 0, dragging = false, dragY = 0, dragX = 0, dragT = 0, openT = 0, lift = 1.4;
 let lastInput = 0;
-let tgt = 0, sGate = 0;                           // henger: a görgetés célja; a lap lágyan követi (folyamatos, „smooth” görgetés); sGate: az előző kocka helye (a videós kapukhoz)
+let tgt = 0;                                      // henger: a görgetés célja; a lap lágyan követi (folyamatos, „smooth” görgetés)
 
 const FONT = "'Nohemi', Archivo, 'Helvetica Neue', Arial, sans-serif";
 
@@ -422,7 +422,7 @@ function open(i, ct = null) {
   isOpen = true; closing = false; s = 0; vel = 0; openT = 0;
   cur = i; D = PROJECTS[i].detail ? Object.assign({}, DETAIL_TEST, PROJECTS[i].detail) : DETAIL_TEST;
   // teszt-forma: a kiválasztott pill helyéről nő ki a projekt teste (a toronybeli pill eltűnik, a restorePills visszahozza)
-  pillStart = null; morphT = reduced ? 99 : 0; tgt = 0; sGate = 0; lastInput = 0;
+  pillStart = null; morphT = reduced ? 99 : 0; tgt = 0; lastInput = 0;
   pillImg = pills[i] && pills[i].img ? { mat: pills[i].img.mat, rv: pills[i].rv || 0, col: paletteOf(i)[1] } : null;
   if (S.pjMode === 2) { drumStart(); if (reduced) drumSkipIntro(); }   // henger: a pill a helyéről nyúlik szét
   if ((S.pjMode === 1 || S.pjMode === 2) && pills[i]) {
@@ -547,7 +547,7 @@ document.addEventListener('keydown', e => {
 });
 
 // (hibakereséshez: a lap azonnal ide ugrik, a lágy görgetés nélkül; a böngészős tesztek használják)
-export function projectDebugJump(v) { if (L && L.drum) { s = tgt = sGate = clamp(v, 0, L.sMax); } }
+export function projectDebugJump(v) { if (L && L.drum) { s = tgt = clamp(v, 0, L.sMax); } }
 export const projectDebugS = () => s;                  // (hibakereséshez: a görgetés mostani helye)
 
 /* ---------- Kockánkénti frissítés ---------- */
@@ -593,12 +593,8 @@ export function updateProject(dt) {
   }
   openT += dt;
   // fizika
-  // henger: a videós sorok kapujánál a görgetés megáll, amíg a videó le nem játszódott (drum.js drumGate; Patrik: „nem
-  // akarom, hogy tovább gördüljön véletlen”); felfelé szabad az út
-  if (L.drum) {
-    if (!closing) { const gS = drumGate(sGate); if (tgt > gS) tgt = gS; if (s > gS) s = gS; smoothDrum(dt); }
-    sGate = s;
-  }
+  // henger: a görgetés nem áll meg a videós soroknál (a videós kártya maga vár középen, drum.js it.vhold)
+  if (L.drum) { if (!closing) smoothDrum(dt); }
   else if (!dragging) { s += vel * dt; vel *= Math.exp(-dt * 3.2); }
   if (s < 0) { s = 0; vel = Math.max(0, vel); }
   if (s > L.sMax) { s = L.sMax; vel = Math.min(0, vel); }
