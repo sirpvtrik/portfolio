@@ -99,17 +99,19 @@ onLang(texts);
 if (document.fonts) document.fonts.ready.then(measure);
 
 /* Idővonal: 0 = csukott kör, 1 = nyitott panel. Alakzatok (a doboz bal felső sarkától, px): 0 = a panel (előbb jobbra
-   kinyúlik pillé, aztán lefelé nő), 1 = egy csepp a tölcsér alatt, ami a panel alja előtt lefolyik (a végén benne marad). */
+   kinyúlik pillé, aztán lefelé nő, rugón), 1 = a folyó front: a panelnél kicsit keskenyebb nyelv, aminek az alja annyival
+   siet a panel alja előtt, amilyen gyorsan az mozog (nyitáskor lefelé folyik, csukáskor középen lemarad), nyugalomban a
+   panel belsejében van, nem látszik. Előtte egy külön rugós csepp futott le a tölcsér alatt, a bal alsó sarokban: menet
+   közben vékony nyakon lógó dudor lett belőle (Patrik: „kicsit furcsán nyílik meg, ha leköveted a mozgását végig”). */
 const ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 const phase = (x, a, b) => ease(Math.min(1, Math.max(0, (x - a) / (b - a))));
 const L1 = (a, b, x) => a + (b - a) * x;
 function geom(x) {
-  const a = phase(x, 0, 0.42), b = phase(x, 0.3, 1), b2 = phase(x, 0.22, 0.86);
-  const dd = 44 * sst(0, 0.15, b2);                                 // a csepp átmérője (a csukott körben nincs)
-  const cy = L1(R, Ho - 32, b2);
-  return [[0, 0, L1(D, Wo, a), L1(D, Ho, b)], [R - dd / 2, cy - dd / 2, dd, dd]];
+  const a = phase(x, 0, 0.45), b = phase(x, 0.25, 1);
+  return [[0, 0, L1(D, Wo, a), L1(D, Ho, b)]];
 }
 const cur = geom(0).map(q => q.slice()), vel = cur.map(() => [0, 0, 0, 0]);
+let lead = 0;                             // a front előresietése (px), simítva
 const BASE = [0, 0, D, D];
 
 const rects = [0, 1, 2, 3, 4, 5, 6].map(() => new THREE.Vector4());
@@ -140,7 +142,7 @@ export function fltUpdate(dt) {
   const K = reduced ? 900 : 240, Dm = reduced ? 60 : 17;
   const steps = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / steps;
   for (let n = 0; n < steps; n++) {
-    for (let i = 0; i < 2; i++) for (let j = 0; j < 4; j++) {
+    for (let i = 0; i < cur.length; i++) for (let j = 0; j < 4; j++) {
       const v = vel[i][j] + ((tg[i][j] - cur[i][j]) * K - vel[i][j] * Dm) * h;
       vel[i][j] = v; cur[i][j] += v * h;
       if (j > 1) {
@@ -150,8 +152,13 @@ export function fltUpdate(dt) {
     }
     keepBase(cur[0], vel[0], BASE);
   }
-  for (let i = 0; i < 2; i++) for (let j = 0; j < 4; j++) speed += Math.abs(vel[i][j]);
-  speed /= 8;
+  for (let j = 0; j < 4; j++) speed += Math.abs(vel[0][j]);
+  speed /= 4;
+  // a folyó front: a nyelv a panel belsejéből (oldalt 16, fent 30 px-re beljebb, ott nem dudorodik ki) ér a panel alja alá
+  const P = cur[0];
+  lead += (Math.min(24, Math.abs(vel[0][3]) * 0.035) - lead) * (1 - Math.exp(-14 * dt));
+  const fb = P[3] + lead - 22 * (1 - sst(0, 8, lead));
+  const tongue = [16, 30, Math.max(0, P[2] - 32), Math.max(0, fb - 30)];
   cu.uK.value = 13 + Math.min(14, speed * 0.06);
 
   // a tartalom részenként: a felirat, amikor a pill kinyúlt; a sorok, ahogy a panel alja elérte őket
@@ -162,8 +169,9 @@ export function fltUpdate(dt) {
   if (!quad.visible) return;
   const rc = box.getBoundingClientRect(), sc = bufSize.x / innerWidth;
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  const shapes = [P, tongue];
   for (let i = 0; i < 7; i++) {
-    const q = cur[i];
+    const q = shapes[i];
     if (!q) { rects[i].set(0, 0, 0, 0); continue; }
     const X = (rc.left + q[0]) * sc, Wd = Math.max(0, q[2]) * sc, Hh = Math.max(0, q[3]) * sc;
     const Y = bufSize.y - (rc.top + q[1]) * sc - Hh;
