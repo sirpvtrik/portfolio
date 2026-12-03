@@ -1,13 +1,15 @@
 // Kategória-szűrő bal fent (Patrik, Figma: Desktop – 24, node 364-60; „bal felülre ennek a helyére egy bepipálható szűrőt
 // szeretnék, és azt mutatná, amit meg akar nézni valaki, és kategóriánként van bontva”; előtte itt a „Patrik Madarász /
-// Munkák / Válogatás” felirat volt). Úgy működik, mint a névjegy és a lejátszó: csukva egy 57,6 px-es üvegkör a tölcsér-
+// Munkák / Válogatás” felirat volt). Úgy működik, mint a névjegy és a lejátszó: csukva egy 57,6 px-es üvegkör a lista-
 // ikonnal (Patrik: „mind a négy sarokban egy karika gomb lesz”); hoverre (érintésnél koppintásra) rugósan, folyékonyan
 // nyílik („ez is szépen nyíljon le”): előbb jobbra kinyúlik pillé a „Szűrő” felirattal (mint a Vissza gomb), aztán az alja
 // egy előrefutó cseppel lefolyik, és a panel lekerekített téglalappá nő (sarka legfeljebb 34 px, a Figma szerint); a sorok
 // egyenként jelennek meg, ahogy az alja elérte őket. Csukás visszafelé, a sorok már az elején eltűnnek.
 // Sorok: MIND (Patrik: „lehet az első mind”), alatta a kategóriák a PROJECTS sorrendjében; mindegyik előtt 10 px-es pötty
 // (szürke üveggolyó, a kijelölt fehér). Több is bejelölhető (VAGY); semmi = mind. A tornyot a pills.js setFilter-e
-// rendezi át. Szűrés közben a csukott körben a tölcsér kitöltött, így látszik, hogy szűrünk.
+// rendezi át. Az ikon a lenyíló lista kicsinyített képe: három pötty, mellettük vonalak (Patrik választotta a tölcsér helyett,
+// aminek ferde volt a szára, és általános, webshopos jelnek hatott); szűrés közben csak a középső sor marad fehér (a pöttye is),
+// a másik kettő elhalványul, így látszik, hogy szűrünk (előtte a tölcsér telt ki).
 // Az üveget a lejátszó shadere rajzolja (playerFS, RMAX: a sarok nem pill, hanem legfeljebb uRmax).
 import { reduced, PROJECTS } from './config.js';
 import { setFilter } from './pills.js';
@@ -19,8 +21,8 @@ import { uiIn } from './entrance.js';
 import { keepBase, sst, showPart } from './player.js';
 
 const flt = document.getElementById('flt');
-const D = 57.6, R = D / 2;               // csukott kör (mint a névjegy és a Vissza gomb), a tölcsér közepe
-const TX = 50.8;                          // a feliratok bal széle (a tölcsér után 10 px)
+const D = 57.6, R = D / 2;               // csukott kör (mint a névjegy és a Vissza gomb), az ikon közepe
+const TX = 50.8;                          // a feliratok bal széle (az ikon után 10 px)
 const Y0 = 66.8, ROW = 31;                // az első sor közepe, sortáv (Figma: 20 px köz a betűk között)
 const cats = [...new Set(PROJECTS.map(p => p.cat))];
 const sel = new Set();
@@ -29,7 +31,11 @@ const sel = new Set();
 const box = document.createElement('div'); box.className = 'flt-in';
 const head = document.createElement('button');
 head.type = 'button'; head.className = 'flt-h'; head.setAttribute('aria-expanded', 'false');
-head.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54z"/></svg><span class="flt-t"></span>';
+// lista-ikon: soronként egy pötty és egy vonal; a középső (.m) szűrés közben is fehér marad (css: .flt.on)
+head.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">'
+  + '<g><circle cx="4" cy="6" r="2.25"/><path d="M10 6h11"/></g>'
+  + '<g class="m"><circle cx="4" cy="12" r="2.25"/><path d="M10 12h11"/></g>'
+  + '<g><circle cx="4" cy="18" r="2.25"/><path d="M10 18h11"/></g></svg><span class="flt-t"></span>';
 const title = head.querySelector('.flt-t');
 box.append(head); flt.append(box);
 const part = el => { el.style.opacity = 0; el.style.visibility = 'hidden'; return { el, v: 0 }; };
@@ -101,7 +107,7 @@ if (document.fonts) document.fonts.ready.then(measure);
 /* Idővonal: 0 = csukott kör, 1 = nyitott panel. Alakzatok (a doboz bal felső sarkától, px): 0 = a panel (előbb jobbra
    kinyúlik pillé, aztán lefelé nő, rugón), 1 = a folyó front: a panelnél kicsit keskenyebb nyelv, aminek az alja annyival
    siet a panel alja előtt, amilyen gyorsan az mozog (nyitáskor lefelé folyik, csukáskor középen lemarad), nyugalomban a
-   panel belsejében van, nem látszik. Előtte egy külön rugós csepp futott le a tölcsér alatt, a bal alsó sarokban: menet
+   panel belsejében van, nem látszik. Előtte egy külön rugós csepp futott le az ikon alatt, a bal alsó sarokban: menet
    közben vékony nyakon lógó dudor lett belőle (Patrik: „kicsit furcsán nyílik meg, ha leköveted a mozgását végig”). */
 const ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 const phase = (x, a, b) => ease(Math.min(1, Math.max(0, (x - a) / (b - a))));
