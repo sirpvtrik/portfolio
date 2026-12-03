@@ -33,6 +33,16 @@ function placeLang() {
   backBtn.setAttribute('aria-label', tr({ hu: 'Vissza a projektekhez', en: 'Back to projects' }));
 }
 placeLang();
+// a Vissza gomb kinyitott szélessége (CSS --bw): nyíl-margó + nyíl + köz + a felirat + jobb margó; hover / fókusz előtt
+// mérjük, akkor már látszik a gomb (rejtve a felirat szélessége 0 lenne)
+const sizeBack = () => { const w = backLabel.scrollWidth; if (w > 0) backBtn.style.setProperty('--bw', (16.8 + 24 + 10 + w + 24).toFixed(1) + 'px'); };
+backBtn.addEventListener('pointerenter', sizeBack);
+// billentyűvel (Tab) rálépve is kinyílik; a projekt nyitásakor programból kapott fókusz nem nyitja ki
+let tabbed = false;
+window.addEventListener('keydown', e => { if (e.key === 'Tab') tabbed = true; });
+window.addEventListener('pointerdown', () => { tabbed = false; }, { passive: true });
+backBtn.addEventListener('focus', () => { sizeBack(); backBtn.classList.toggle('kb', tabbed); });
+backBtn.addEventListener('blur', () => backBtn.classList.remove('kb'));
 onLang(() => {
   placeLang();
   if (!group || !D) return;

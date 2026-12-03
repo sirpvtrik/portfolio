@@ -169,19 +169,31 @@ html, body { height: 100%; background: var(--bg); color: var(--fg); overflow: hi
 .pj-input { position: absolute; inset: 0; touch-action: none; cursor: none; }   /* itt is az egérfény a kurzor */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* vissza gomb: üveg pill a bal felső sarokban */
+/* vissza gomb a bal felső sarokban: csukva 57,6 px-es kör, csak a nyíllal (Patrik: „ne írja ki teljesen, hogy vissza,
+   csak ha odahoverelünk, így mind a négy sarokban egy karika gomb lesz”); hoverre (vagy Tab-bal) jobbra kinyúlik pillé,
+   és előjön a felirat. A kinyitott szélességet (--bw) a project.js méri a felirat hosszából; az üvegét a WebGL a
+   DOM-helyéből rajzolja, ezért vele nyúlik. */
 .back { position: fixed; z-index: 3; top: calc(26px + env(safe-area-inset-top, 0px)); left: max(26px, env(safe-area-inset-left, 0px));
-  display: flex; align-items: center; gap: 10px; height: 57.6px; padding: 0 26px 0 18px; border: 0; border-radius: 999px; cursor: pointer;   /* ugyanakkora, mint a profil-kör (57,6 px) */
-  background: none; color: #f2f2f2; font: 400 16px 'Nohemi', var(--display); letter-spacing: 0; text-transform: none; }
-/* az üvegét a WebGL rajzolja, mint a lejátszóét és a névjegyét (js/backglass.js); csukáskor elhalványul */
-.back { transition: opacity .25s ease; cursor: none; }   /* a kurzor itt a gomb formáját veszi fel (js/backglass.js) */
+  display: flex; align-items: center; gap: 10px; width: 57.6px; height: 57.6px; padding: 0 0 0 16.8px; overflow: hidden;   /* ugyanakkora, mint a profil-kör (57,6 px) */
+  border: 0; border-radius: 999px; cursor: pointer;
+  background: none; color: #f2f2f2; font: 400 16px 'Nohemi', var(--display); letter-spacing: 0; text-transform: none;
+  transition: width .5s cubic-bezier(.22, 1.08, .36, 1), opacity .25s ease; }
+.back svg { flex: none; }
+.back span { white-space: nowrap; opacity: 0; transition: opacity .2s ease; }
+@media (hover: hover) {
+  .back:hover { width: var(--bw, 128px); }
+  .back:hover span { opacity: 1; transition: opacity .3s ease .12s; }
+}
+.back.kb { width: var(--bw, 128px); }               /* Tab-bal rálépve (a project.js jelöli; a nyitáskori programos fókusz nem nyitja ki) */
+.back.kb span { opacity: 1; }
+.back { cursor: none; }   /* a kurzor itt a gomb formáját veszi fel (js/backglass.js); csukáskor elhalványul (opacity .25 s) */
 .project-closing .back { opacity: 0; pointer-events: none; }
 .back:focus, .back:focus-visible { outline: none; }   /* a fehér fókuszkeret kikerült (Patrik); billentyűvel az üvege szürkül be (js/backglass.js) */
 .back svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.1; stroke-linecap: round; stroke-linejoin: round; }
 /* HU / EN váltó a Vissza gomb mellett (a helyét a project.js állítja: a gomb jobb széle + 14 px); a gomb magasságában,
    a sarok-feliratokhoz illő kis betűvel; a választott nyelv fehér, a másik halvány; difference keveréssel, mint a Vissza */
 @media (max-width: 720px) {   /* keskeny képernyőn csak a nyíl, kör alakú gomb (Patrik), különben a logóhoz ér */
-  .back { width: 57.6px; padding: 0; justify-content: center; }
+  .back, .back.kb { width: 57.6px; }
   .back span { display: none; }
 }
 
