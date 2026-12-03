@@ -313,6 +313,17 @@ canvas.addEventListener('pointerdown', e => {
 export let mode = 'tower';
 let selected = -1, modeT = 0, onSelectFn = null;
 export function onSelect(fn) { onSelectFn = fn; }
+// a projekt-oldal (pill / henger) átvette ezt a pillt: a teste ebből nő ki, ezért a toronybeli pill üvege és képe nem látszik
+// tovább, csak a felirata halványul el a helyén (~0,18 s, updateDrop; különben egy kocka alatt tűnt el). Előtte a project.js
+// csak egyszer rejtette el, a következő kockában az updatePills újra megmutatta, és a kiválasztott a test belsejében összement
+// és felúszott (mode 'leaving'), miközben a test kinőtt (Patrik: „hátra megy, közben pedig előre jön a projekt pill … ha
+// hátramegy, akkor miért jön előre megnyílni”). A restorePills adja vissza.
+export function takePill(i) {
+  const pl = pills[i]; if (!pl) return;
+  if (mode === 'away') { pl.holder.visible = false; return; }   // a halomból nyitva a heap.js kezeli a pillek láthatóságát
+  pl.taken = true; pl.tk = 1; pl.glass.visible = pl.back.visible = false;
+  if (pl.img) pl.img.mesh.visible = false;
+}
 export const selectedIndex = () => selected;
 // a halomból nyitott projekt: ez lesz a kiválasztott (a többi a halomba kerül), és a torony úgy fordul, hogy visszatéréskor
 // ez a pill álljon középen (oda csukódik vissza a projekt teste)
@@ -347,7 +358,7 @@ export function restorePills(keep = -1) {
     pl.dy = stay ? 0 : visH * 0.75 + j * 0.5; pl.dvy = 0;      // a képen kívülről, fentről esnek vissza
     pl.drz = stay ? 0 : (Math.random() - 0.5) * 0.8; pl.dvrz = 0;
     pl.ds = 1; pl.dz = 0; pl.delay = stay ? 0 : j * 0.06;
-    pl.holder.visible = true;
+    pl.holder.visible = true; pl.taken = false; pl.glass.visible = pl.back.visible = true;
     pl.lf.rotation.z = 0; pl.lf.material.opacity = 1; if (pl.img) pl.img.mesh.rotation.z = 0;   // a halomban megfordított felirat vissza
   });
 }
@@ -357,7 +368,12 @@ function updateDrop(dt) {
   pills.forEach((pl, j) => {
     if (modeT < pl.delay) { busy = true; return; }
     if (mode === 'leaving') {
-      if (j === selected) {                                       // a kiválasztott finoman felúszik és eltűnik
+      if (j === selected && pl.taken) {                           // a projekt teste ebből nő ki: a helyén csak a felirata halványul el
+        pl.tk = Math.max(0, pl.tk - dt / 0.18);
+        pl.lf.material.opacity = pl.tk;
+        // kész: rejtve marad (taken), de az üvege visszakapcsol, hogy a halomba esve (heap.js) teljes pill legyen
+        if (pl.tk > 0) busy = true; else { pl.glass.visible = pl.back.visible = true; pl.lf.material.opacity = 1; }
+      } else if (j === selected) {                                // (kártyák) a kiválasztott finoman felúszik és eltűnik
         pl.dy = damp(pl.dy, 0.6, 3, dt); pl.ds = damp(pl.ds, 0, 4.5, dt);
         if (pl.ds > 0.01) busy = true;
       } else {                                                    // a torony kettényílik: fel / le, ki a képből
@@ -460,7 +476,7 @@ export function updatePills(dt) {
       if (pl.rv < 0.002 && !on) pl.rv = 0;
       const u = pl.img.mat.uniforms;
       u.uReveal.value = pl.rv; u.uTime.value += dt;
-      pl.img.mesh.visible = pl.rv > 0.002;
+      pl.img.mesh.visible = pl.rv > 0.002 && !pl.taken;
     }
     // dob-hatás: a szélek felé kisebb, hátrébb és megdől; a hurok varrata láthatatlan
     const r = Math.min(1, Math.abs(yw) / YV);
@@ -470,7 +486,7 @@ export function updatePills(dt) {
     pl.holder.position.set(0, yw + pl.push + pl.dy - rise, pl.z - depth * 1.8 + pl.dz);
     const fvE = pl.fv * pl.fv * (3 - 2 * pl.fv);
     pl.holder.scale.setScalar(Math.max(0.0001, pl.s * (1 - depth * 0.35) * fade * pl.ds * fvE));
-    pl.holder.visible = fvE > 0.002;
+    pl.holder.visible = fvE > 0.002 && (!pl.taken || pl.tk > 0);
     pl.holder.rotation.x = -(Math.max(-1, Math.min(1, yw / YV))) * 0.5 - scrollVel * 0.025;
     pl.holder.rotation.z = pl.drz;
     pl.spin.rotation.y = pl.angle;

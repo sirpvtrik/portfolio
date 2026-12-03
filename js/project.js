@@ -12,7 +12,7 @@ import { S, reduced, DETAIL_TEST, PROJECTS, PW, PH, CONTACT, TOWER_Y } from './c
 import { scene, renderer, camera, onLayer, LAYER_BG, LAYER_GLASS, LAYER_TEXT, U, visH, setCameraLift } from './scene.js';
 import { glassVS, glassFS, glassBackFS } from './shaders/glass.js';
 import { roundedRect, stadium, glassSlab, remapUV, bevelOf, faceZ } from './glassgeo.js';
-import { onSelect, restorePills, paletteOf, pills, reselectPill } from './pills.js';
+import { onSelect, restorePills, paletteOf, pills, reselectPill, takePill } from './pills.js';
 import { setWavesCentered, setWaveColor } from './waves.js';
 import { damp } from './util.js';
 import { setupHeap, resetHeap, updateHeap, heapPointer, preloadHeap, heapSettled, onHeapPick, heapKeep } from './heap.js';
@@ -439,7 +439,7 @@ function open(i, ct = null) {
     const h = pills[i].holder, w = new THREE.Vector3();
     h.updateWorldMatrix(true, false); h.getWorldPosition(w);
     pillStart = { x: w.x, y: w.y, z: w.z, sc: h.scale.x, rz: h.rotation.z };   // rz: a halomból nyitva a pill dőlése (kinyílva felegyenesedik)
-    h.visible = false;
+    takePill(i);                                                  // a toronybeli pill végig rejtve marad (a test ebből nő ki)
   }
   preloadHeap(); resetHeap();                                     // új projekt: a pillek újra, máshogy hullanak le
   build();

@@ -1576,7 +1576,7 @@ export function buildDrum(grp, layout, k, opts) {
   // ülnek az íven
   const fz = faceZ(depth01, th), cz = camera.position.z, pf = (cz - fz) / cz, inset = 10, Rpx = 50;
   const sc1 = Rpx * k * pf / (PH / 2);
-  body = { holder, geo, mat, bmat, base: geo.attributes.position.array.slice(), dx: -1, dy: -1, sc: 1, sc1, pf,
+  body = { holder, geo, mat, bmat, base: geo.attributes.position.array.slice(), dx: -1, dy: -1, sc: 1, sc1, pf, fz, cz, inset, Rpx,
     dxF: Math.max(0, (DL.vw / 2 - inset) * k * pf / sc1 - PW / 2), dyF: Math.max(0, (DL.vh / 2 - inset) * k * pf / sc1 - PH / 2) };
   // a pill színe (Patrik: amit hoverre mutat, halványan maradjon a szétnyitott pillen is): a toronybeli pill projektképe,
   // ugyanazzal a shaderrel (erősen elmosva), a test mögött, a háttér-rétegen (a test üvege megtöri); a hover-állapotából
@@ -1712,8 +1712,20 @@ export function updateDrum(dt, s, closing, sRaw = s) {
     if (fadeOut) { fadeA = Math.max(0, fadeA - dt / 0.2); ca *= fadeA; }
   }
   const s0 = (closing && stC) || st || { x: 0, y: 0, z: 0, sc: 1 };
-  const sxy = lerp(s0.sc, body.sc1, mp);                // síkban a végső méretre (50 px-es sarok), mélységben marad
-  setStretch(body.dxF * mx, body.dyF * my, sxy);
+  // A test a képernyőn mért méretében nő (Patrik: „amikor rákattintok, hátra megy, közben pedig előre jön a projekt pill …
+  // ha hátramegy, akkor miért jön előre megnyílni”): a szélessége, a magassága csak nő, a sarokíve a pill kerekéből az 50
+  // px-es ívre szűkül. Előtte a síkbeli méret (1,07 → sc1 ≈ 0,7) és a mélység (a hover előrehozta pillből 0-ra) együtt
+  // csökkent, a magasság pedig csak 0,15 s-mal később kezdett nőni, így az elején a pill kicsit összement, és csak utána nőtt.
+  // Ezért px-ben interpolálunk, és ebből számoljuk vissza a síkbeli méretet és a széthúzást (a mélység és a perspektíva
+  // ugyanúgy változik, de a látszó méretet a síkbeli méret kiegyenlíti).
+  const zz = lerp(s0.z, 0, mp), zS = lerp(s0.sc, 1, mp);
+  const pfOf = (z, sz) => (body.cz - (z + body.fz * sz)) / body.cz;    // az előlap perspektívája (px = világ / (k · pf))
+  const pf0 = pfOf(s0.z, s0.sc), pfz = pfOf(zz, zS);
+  const R0 = (PH / 2) * s0.sc / (k * pf0), HW0 = (PW / 2) * s0.sc / (k * pf0);              // a kiinduló pill (px)
+  const HWf = Math.max(R0, DL.vw / 2 - body.inset), HHf = Math.max(R0, DL.vh / 2 - body.inset);   // a kinőtt test (px)
+  const HW = lerp(HW0, Math.max(HW0, HWf), mx), HH = lerp(R0, HHf, my), Rr = Math.min(lerp(R0, body.Rpx, mp), HH, HW);
+  const sxy = Rr * k * pfz / (PH / 2);
+  setStretch(Math.max(0, HW / Rr * (PH / 2) - PW / 2), Math.max(0, HH / Rr * (PH / 2) - PH / 2), sxy);
   // „Pill fénye” (Glass panel, S.pjLight): kikapcsolva a kinőtt testen nincs fény, csak a fénytörés (Patrik tesztje);
   // a toronybeli pill méretében még a megszokott, ahogy nő, elhalványul
   const grow = clamp(body.dy / Math.max(body.dyF, 1e-3), 0, 1);
@@ -1725,15 +1737,15 @@ export function updateDrum(dt, s, closing, sRaw = s) {
   // kivezetés: a test a görgetéssel együtt felfelé kigördül a képből (a tartalom vágása követi)
   const ex = Math.max(0, s - DL.outro.sExit);
   body.holder.visible = ex < DL.vh + 60;
-  body.holder.position.set(lerp(s0.x, 0, mp), lerp(s0.y, 0, mp) + ex * k * body.pf * mp, lerp(s0.z, 0, mp));
-  body.holder.scale.set(sxy, sxy, lerp(s0.sc, 1, mp));
+  body.holder.position.set(lerp(s0.x, 0, mp), lerp(s0.y, 0, mp) + ex * k * body.pf * mp, zz);
+  body.holder.scale.set(sxy, sxy, zS);
   body.holder.rotation.z = lerp(s0.rz || 0, 0, mp);       // a halomból nyitva a pill dőléséből egyenesedik fel
   // a test körvonala a képernyőn (az előlap síkjában): ehhez vágjuk a tartalmat
   {
-    const px = 1 / (k * body.pf), dpr = renderer.getPixelRatio();
-    const hw = (PW / 2 + body.dx) * sxy * px, hh = (PH / 2 + body.dy) * sxy * px;
-    clipU.uClip.value.set((DL.vw / 2 + body.holder.position.x * px) * dpr, (DL.vh / 2 + body.holder.position.y * px) * dpr, hw * dpr, hh * dpr);
-    clipU.uClipR.value = Math.min(hw, hh, (PH / 2) * sxy * px) * dpr;
+    const px = 1 / (k * body.pf), pxz = 1 / (k * pfz), dpr = renderer.getPixelRatio();
+    const hw = (PW / 2 + body.dx) * sxy * pxz, hh = (PH / 2 + body.dy) * sxy * pxz;      // (= HW, HH, ha nincs korlát)
+    clipU.uClip.value.set((DL.vw / 2 + body.holder.position.x * pxz) * dpr, (DL.vh / 2 + body.holder.position.y * pxz) * dpr, hw * dpr, hh * dpr);
+    clipU.uClipR.value = Math.min(hw, hh, (PH / 2) * sxy * pxz) * dpr;
     // körbeölelés (teszt, js/waves.js): a hullámszalagok a test végső keretét követik; ahogy a test kinő, úgy hajlanak át.
     // Kivezetés (Patrik: „egy hullám van, amit a projekt pillje meggörbíthet”; „az alja még mindig kilóg és be van húzva, miközben
     // már nincs is ott a pill … lassan történik”): amint a test elindul felfelé, a hullám elengedi, és rugószerűen, gyorsan
