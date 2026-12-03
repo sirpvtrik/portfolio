@@ -122,6 +122,11 @@ export function drumLayout(o) {
   const info = (o.info && o.info.length ? o.info : [cat]).filter(v => v).map(v => String(v).toLocaleUpperCase('hu')).slice(0, 3);
   const chapters = o.chapters || [], chaptersAfter = o.chaptersAfter || [];
   const mob = vw <= 720, f = mob ? 1 : Math.min(vw / 1440, vh / 1024);           // a Figma-keret (1440 × 1024) arányában
+  // a tartalom margója (Patrik: „a csík jelzi a legszélső margót, annál kijjebb semmi se legyen”): a cím-fejléc vonalának
+  // szélessége; a képek, a galéria, a szövegek (a szétnyíló leírás is) és a kivezetés szövege ezen belül marad. Gépen a
+  // galéria-sor szélessége (~1130 px a Figma-méretben, a képernyő − 170 px-ig), telefonon a képernyő − 92 px (a szélén az
+  // üvegtest lencséje torzítana)
+  const MW = mob ? vw - 92 : Math.min(vw - 170, 1130 * f);
   // cím-fejléc (Patrik vázlata: „egy vonal megjelenne, középről kettényílna és szétválasztaná a címet, és több info
   // megjelenik szétszórva alatta”): Nohemi Medium 50 / −2% cím, alatta 15 px-re a hajszálvonal (a galéria-sor
   // szélességében, ~1130 px a Figma-méretben), alatta 12 px-re az adatsor (Regular 20, nagybetűs, 70%-os fehér) a vonal
@@ -130,10 +135,10 @@ export function drumLayout(o) {
     g2: mob ? 10 : Math.max(8, 12 * f), lw: mob ? 1 : Math.max(1, 1.5 * Math.min(1, f)) };
   t.tc = t.size * 0.72; t.ic = t.isz * 0.72; t.pad = t.size * 0.3;
   t.yB = t.pad + t.tc; t.yL = t.yB + t.g1; t.yI = t.yL + t.lw + t.g2 + t.ic;     // a cím alapvonala, a vonal teteje, az adatsor alapvonala
-  const tW = mob ? vw - 116 : Math.min(vw - 170, 1130 * f), tH = t.yI + t.isz * 0.3 + t.pad;   // telefonon beljebb: a szélén az üveg lencséje torzítana
+  const tW = MW, tH = t.yI + t.isz * 0.3 + t.pad;
   // a szöveg nagyobb (Patrik: „lehet szöveg méreten kéne változtatni”; előtte 16 px a Figma-méretben, telefonon 15): a kis
   // betű mozgás közben vibrált, és nehezebben olvasható
-  const ds = mob ? 16 : Math.max(17, 20 * f), dl = ds * 1.5, dW = mob ? vw - 110 : Math.max(360, 640 * f);   // telefonon beljebb: a szélén az üveg lencséje tör
+  const ds = mob ? 16 : Math.max(17, 20 * f), dl = ds * 1.5, dW = Math.min(MW, mob ? vw - 110 : Math.max(360, 640 * f));   // telefonon beljebb: a szélén az üveg lencséje tör
   // tagolt szöveg (Patrik: „nem muszáj egy blokkban legyenek”): a \n\n bekezdést választ el, köztük egy üres sor
   const wrapP = (txt, w) => {
     measure.font = `400 ${ds}px ${FONT}`;
@@ -146,7 +151,7 @@ export function drumLayout(o) {
   // 1,08, a tömb ~860 px széles, középen; minden bekezdés első sora 3 betűnyivel beljebb kezdődik, az utolsó sor balra zárt.
   // Az összecsukódó betűköz megmarad (setTrack), a sorok ebbe a tömbbe állnak össze.
   const IS = mob ? 14 : Math.max(20, 28 * f), IL = IS * 1.08, IND = IS * 3;
-  const IW = mob ? vw - 92 : Math.min(vw - 200, Math.max(440, 860 * f));          // telefonon keskenyebb: szétnyílva se érjen az üveg pereméig
+  const IW = Math.min(MW, mob ? vw - 92 : Math.max(440, 860 * f));          // telefonon keskenyebb: szétnyílva se érjen az üveg pereméig
   const lines = (() => {
     measure.font = `500 ${IS}px ${FONT}`;
     const out = [];
@@ -159,13 +164,13 @@ export function drumLayout(o) {
   // legfeljebb a képernyő 86%-a magas (Patrik: „ne legyen változó, de az abc-nek a mérete tetszik”; előtte 1131 px, 70%)
   // (Patrik: „képek pedig 20%-kal kisebbek”: gépen a fenti méret 80%-a)
   const capH = vh * (mob ? 0.7 : 0.86 * 0.8);
-  let cvW = mob ? vw - 72 : 0.8 * Math.max(Math.min(1131 * f, vw - 120), vw - 170), cvH = cvW * 712 / 1131;
+  let cvW = mob ? MW : Math.min(MW, 0.8 * Math.max(Math.min(1131 * f, vw - 120), vw - 170)), cvH = cvW * 712 / 1131;
   if (cvH > capH) { cvH = capH; cvW = cvH * 1131 / 712; }
   // galéria (Patrik, Figma: Desktop – 24, node 364-23): gépen soronként 3 kép (Patrik: „úgy akarom, hogy legyen 3 egy
   // sorban, és akkor nagyobbak is tudnak lenni”; a Figmában 4 volt, 266 px széles): a sor ugyanolyan széles (~1130 px a
   // Figma-méretben, mint a régi borító), 28 px-es közzel, a kártya a poszter arányában (1052 × 1500), telefonon egy, nagyobb
   const cols = mob ? 1 : 3, gx = mob ? 0 : 28 * f;
-  let cw = mob ? vw - 72 : (1130 * f - 2 * gx) / 3, ch = cw * 1500 / 1052;
+  let cw = mob ? MW : (MW - 2 * gx) / 3, ch = cw * 1500 / 1052;
   if (ch > vh * (mob ? 0.62 : 0.66)) { ch = vh * (mob ? 0.62 : 0.66); cw = ch * 1052 / 1500; }
   // a galéria sorai között nagy köz (Patrik: „nagy gapek vannak”): gépen egyszerre egy sor van a képen, és a videós sor
   // videója ebben a közben marad ott, amíg lejátszódik, miközben a sor többi képe továbbgördül (lásd it.vhold)
@@ -195,7 +200,7 @@ export function drumLayout(o) {
   // (a rajz szerint), így az út S-ív: pl. lent jobbról jön, balra kilendülve nagy, jobbra felfelé úszik ki. Álló kép
   // (és telefonon minden) enyhe S-ívben: lent kicsit balról, fent kicsit jobbra. A közöket úgy számoljuk, hogy a menet
   // közben sem érnek egymásba. it.foc: { wr, hr, S, xin, xout } a kicsi méret, a nagy kép oldala, az érkezés / távozás helye
-  const Wfc = mob ? vw - 72 : vw - 170;
+  const Wfc = MW;
   const FOC_R = mob ? 0.5 : 0.3;                                    // a kicsi méret a nagyhoz
   let focN = 0, lastFoc = null, lastFocIdx = -2;
   const focL = [];                                                  // a fókusz-képek sorban (a szomszéd: közvetlenül egymás után)
@@ -253,7 +258,7 @@ export function drumLayout(o) {
     return it;
   };
   // a leírás kezdetben a képernyő alján (széthúzva), felfelé jövet áll össze
-  const sW = mob ? vw - 40 : Math.max(IW + 24, vw - 160);                      // a szélén ne érjen bele az üveg lencséjébe
+  const sW = MW;                                                               // (a margón belül; a szélén az üveg lencséje is torzítana)
   // (a hosszabb ismertető feljebb kerül, hogy nyitáskor ne lógjon a képernyő aljára, de a cím alatt maradjon)
   const dY = Math.max(tH / 2 + vh * 0.12 + dH / 2, Math.min(vh * 0.36, vh * 0.4 - dH / 2));
   let y = 0;                                                                       // a következő elem teteje
@@ -273,7 +278,7 @@ export function drumLayout(o) {
   const Gi = mob ? Math.max(48, vh * 0.07) : Math.max(72, vh * 0.14);
   let lastGap = 0;
   const gap = v => { y += v; lastGap = v; };
-  const CWd = vw - 170, sideW = CWd * 0.56, colT = CWd * 0.38;                    // a változatos elrendezés sávja, kép, szöveg-oszlop
+  const CWd = MW, sideW = CWd * 0.56, colT = CWd * 0.38;                    // a változatos elrendezés sávja, kép, szöveg-oszlop
   // a legutóbbi kép(blokk) bal és jobb széle: az oldalra tett szöveg ehhez a szélhez igazodik (Patrik: „a szöveg ilyenkor
   // elég furán van elhelyezkedve”: a sáv szélén, a fölötte lévő képtől messze, elszakadva állt)
   let edL = -cvW / 2, edR = cvW / 2;
@@ -295,7 +300,7 @@ export function drumLayout(o) {
   // MAGAZIN-ELRENDEZÉS (gépen; Patrik: „jobban akarnám layoutolni az egész projekt oldalt … sokkal többet ki lehetne hozni
   // belőle”, a javaslatok közül: nyitó adatlap + magazin-fejezetek; „lepj meg”): 12 hasábos rács a test közepén
   // (GW széles, GG köz), erre ülnek az adatlap, a fejezetek szövegei és képei
-  const GW = Math.min(vw - 200, 1440 * f), GG = Math.max(16, 24 * f), CWc = (GW - 11 * GG) / 12;
+  const GW = Math.min(MW, 1440 * f), GG = Math.max(16, 24 * f), CWc = (GW - 11 * GG) / 12;
   const spanW = n => n * CWc + (n - 1) * GG, colL = c => -GW / 2 + c * (CWc + GG), at = (c, n) => colL(c) + spanW(n) / 2;
   const hs = mob ? 30 : Math.max(36, 60 * f), hl = hs * 1.02, nsz = mob ? 12 : Math.max(12, 13 * f);
   // fejezetcím: Nohemi Bold, nagybetűs (mint a kivezetés), soronként alulról úszik fel ('rise')
@@ -395,7 +400,7 @@ export function drumLayout(o) {
     y = top + H; prevText = false;
   };
   const chapterM = (c, idx) => {                                // telefonon: egymás alatt, középen
-    const w = vw - 72, N = numOf(idx, nTot, w, true), Hd = headOf(tr(c.head), w, true);
+    const w = MW, N = numOf(idx, nTot, w, true), Hd = headOf(tr(c.head), w, true);
     add(N, N.h); gap(10); add(Hd, Hd.h);
     if (c.text) { gap(18); const B = txtOf({ text: c.text }, w); add(B, B.h); }
     prevText = true;
@@ -446,7 +451,7 @@ export function drumLayout(o) {
   // kipróbáló mező (Patrik: „tegyünk egy mezőt, ahol ki lehet próbálni”; a pangram után): nagy, középre zárt sor(ok) a Kurwa
   // betűivel, fölötte kis felirat, alatta hajszálvonal; legfeljebb 3 sor (hosszabb szövegnél kisebb betű)
   const testerItem = g => {
-    const TS = mob ? 30 : Math.max(40, 80 * f), LS = mob ? 11 : Math.max(11, 13 * f), TW = mob ? vw - 72 : Math.min(cvW, vw - 200);
+    const TS = mob ? 30 : Math.max(40, 80 * f), LS = mob ? 11 : Math.max(11, 13 * f), TW = mob ? MW : Math.min(cvW, MW);
     const h = LS * 2.6 + TS * 1.12 * 3 + TS * 0.35;
     add({ kind: 'tester', w: TW, h, x: 0, ts: TS, ls: LS, text: tr(g.text) || 'Kurwa' }, h);
     prevText = false;
@@ -472,8 +477,8 @@ export function drumLayout(o) {
   };
   const strip = gs => {
     const asp = gs.map(q => (q && q.aspect) || cvW / cvH);
-    const hS = mob ? Math.min(vh * 0.4, (vw - 72) / Math.max(...asp)) : Math.min(capH, vh * 0.56);
-    const gS = mob ? 14 : Math.max(24, 40 * f), left = mob ? -(vw - 72) / 2 : -cvW / 2;
+    const hS = mob ? Math.min(vh * 0.4, MW / Math.max(...asp)) : Math.min(capH, vh * 0.56);
+    const gS = mob ? 14 : Math.max(24, 40 * f), left = mob ? -MW / 2 : -cvW / 2;
     if (prevText) y += Gi - lastGap;
     const yc = y + hS / 2, pi = pins.length;
     let x = left;
@@ -494,7 +499,7 @@ export function drumLayout(o) {
   // a görgetéssel végigúszik rajta: pásztázás; ehhez hosszabb a rögzítés)
   const immerse = g => {
     const a = (g && g.aspect) || cvW / cvH;
-    let w = mob ? vw - 72 : cvW, h = w / a;
+    let w = mob ? MW : cvW, h = w / a;
     if (h > capH) { h = capH; w = h * a; }
     if (prevText) y += Gi - lastGap;
     const pad = mob ? 16 : 46, fa = (vw - 2 * (10 + pad)) / (vh - 2 * (10 + pad)), fr = Math.min(a / fa, fa / a);
@@ -596,7 +601,7 @@ export function drumLayout(o) {
   const nSpan = nTop + nH - nPad;                                                       // ennyi hely kell a kép alatt a névnek
   // a sor képei alulról kicsit szélesebb közzel jönnek fel, és középre érve beállnak egymás mellé (Patrik); a többlet
   // köz legfeljebb 64 px (Figma-méretben), de csak annyi, hogy a szélső kép ne lógjon ki a testből
-  const spreadK = Math.max(0, Math.min(64 * f, vw / 2 - 24 - (cols * cw + (cols - 1) * gx) / 2)) / (cw + gx);
+  const spreadK = Math.max(0, Math.min(64 * f, MW / 2 - (cols * cw + (cols - 1) * gx) / 2)) / (cw + gx);   // csak a margón belül
   // sorokra bontás: egy sorban legfeljebb egy videó (Patrik: „úgy kéne felosztani, hogy mindig csak az egyik videós a
   // sorban”); a sorrend megmarad, a sorban második videó a következő sor elejére csúszik
   const galRows = (() => {
@@ -618,13 +623,13 @@ export function drumLayout(o) {
   // az ilyen sor kicsit magasabb (Patrik: „kicsit lehetnének nagyobbak”); round: a sarokív a szélesség arányában (a telefon
   // lekerekített sarka, az MP4 sarka fekete)
   const rowAsp = r => { const g = galRows[r].find(q => q && q.aspect); return g ? g.aspect : 0; };
-  const rowCh = r => { const a = rowAsp(r); return a ? (mob ? Math.min(vh * 0.7, (vw - 72) / a) : Math.min(ch * 1.2, vh * 0.78)) : ch; };
+  const rowCh = r => { const a = rowAsp(r); return a ? (mob ? Math.min(vh * 0.7, MW / a) : Math.min(ch * 1.2, vh * 0.78)) : ch; };
   const rowTop = [];
   for (let r = 0, yy = y; r < rows; r++) { rowTop.push(yy); yy += rowCh(r) + (named ? nSpan : 0) + GrG; }
-  const edgeW = cover ? cvW : Math.min(vw - 120, 1131 * f);   // a fenti kép szélessége: innen nyílik be a keskeny sor
+  const edgeW = cover ? cvW : Math.min(MW, 1131 * f);   // a fenti kép szélessége: innen nyílik be a keskeny sor
   galRows.forEach((row, r) => row.forEach((g, col) => {
     const inRow = row.length;
-    const chR = rowCh(r), wOf = q => (q && q.aspect ? Math.min(mob ? vw - 72 : cw * 1.3, chR * q.aspect) : cw);
+    const chR = rowCh(r), wOf = q => (q && q.aspect ? Math.min(mob ? MW : cw * 1.3, chR * q.aspect) : cw);
     const ws = row.map(wOf);
     const total = ws.reduce((a, b) => a + b, 0) + (inRow - 1) * gx;
     edges(-total / 2, total / 2);                                                  // az utolsó sor széle (a galéria utáni szövegnek)
@@ -663,7 +668,7 @@ export function drumLayout(o) {
   const oLines = ['HAVE A GREAT IDEA?', 'LET’S DESIGN IT!'];
   measure.font = `700 100px ${FONT}`;
   const maxW100 = Math.max(...oLines.map(l => measure.measureText(l).width));
-  const ofs = Math.min(128 * vw / 1440, vh * 0.17, (vw * (mob ? 0.9 : 0.92)) / maxW100 * 100);   // Figma: Nohemi Bold 128 / 1,15
+  const ofs = Math.min(128 * vw / 1440, vh * 0.17, MW / maxW100 * 100);   // Figma: Nohemi Bold 128 / 1,15 (a margón belül)
   const olh = ofs * 1.15, oth = oLines.length * olh;
   const pMax = Math.max(0, sExit + vh + oth / 2);                               // a lap vége (lap-pixelben)
   const ycText = pMax - vh * 0.14;                                             // a lap végén a szöveg a közép fölött áll
@@ -704,7 +709,7 @@ export function drumLayout(o) {
   const R = t => t <= 0 ? 0 : t >= pZ ? t - pZ / 2 : pZ * (Math.pow(t / pZ, 3) - Math.pow(t / pZ, 4) / 2);
   const pinH = (pn, s) => R(s - pn.sAt + pZ / 2) - R(s - pn.sAt - pn.len + pZ / 2);     // a rögzítésben megtett út (0 … len)
   const pageOf = s => { let p = s; for (const pn of pins) p -= pinH(pn, s); return p; };
-  return { vw, vh, k, mob, f, A, Rc, Ax, Rx, Lx, items, pins, pZ, pinH, pageOf, sMax: pMax + acc, pMax, outro,
+  return { vw, vh, k, mob, f, MW, A, Rc, Ax, Rx, Lx, items, pins, pZ, pinH, pageOf, sMax: pMax + acc, pMax, outro,
     heap: { floor, width: vw, k, vh, vw, pillW } };
 }
 
@@ -1415,7 +1420,7 @@ function makeItem(it, k) {
     o.setTrack = (u, B = 0) => {
       const pa = o.geo.attributes.position, ca = o.geo.attributes.color;
       if (!pa || !DL) return;
-      const vh = DL.vh, W = it.w, Wmax = DL.vw - (DL.mob ? (it.just ? 52 : 28) : 140), ve = reduced ? 0 : TRACK_ELASTIC * Math.min(1, Math.abs(B) / (vh * 0.13));
+      const vh = DL.vh, W = it.w, Wmax = DL.MW, ve = reduced ? 0 : TRACK_ELASTIC * Math.min(1, Math.abs(B) / (vh * 0.13));
       words.forEach(wd => {
         const yb = -u - (wd.y0 + wd.y1) / 2 / k;                       // a sor a képernyő közepe alatt ennyivel (px)
         const t = THREE.MathUtils.smoothstep(yb, vh * 0.04, vh * 0.5), f0 = t * t * (1.4 - 0.4 * t), f = f0 + (1 - f0) * 0.55 * ve;
