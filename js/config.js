@@ -33,8 +33,8 @@ export const PROJECTS = [
         { src: 'assets/projects/kurwa/abc.webp', aspect: 1400 / 788 },
         { src: 'assets/projects/kurwa/pangram.webp', aspect: 1400 / 788 },
         // kipróbáló mező (Patrik: „tegyünk egy mezőt, ahol ki lehet próbálni”): a betűk egy előre kirajzolt képből jönnek, a
-        // betűfájl nem kerül fel (drum.js testerItem, js/kurwatype.js); a mintaszöveg magyarul az összes ékezetes betűt mutatja
-        { tester: { text: { hu: 'Árvíztűrő tükörfúrógép', en: 'Pack my box with five dozen liquor jugs' } } },
+        // betűfájl nem kerül fel (drum.js testerItem, js/kurwatype.js); a mintaszöveg rövid felszólítás (Patrik: ne az „Árvíztűrő…” legyen)
+        { tester: { text: { hu: 'Próbáld ki a fontot!', en: 'Try out the font!' } } },
         { strip: [
           { src: 'assets/projects/kurwa/bzet.webp', aspect: 1400 / 788 },
           { src: 'assets/projects/kurwa/catalog.webp', aspect: 1400 / 788 },

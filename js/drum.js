@@ -789,17 +789,17 @@ function ktLines(text, size, maxW) {              // szavanként tördelve (a t�
 }
 function drawTester(g, it, q) {
   const W = it.w * q, H = it.h * q, top = it.ls * 2.6, bot = it.h - it.ts * 0.35;
-  // felirat fent, középen (Nohemi, kicsi, halvány), és egy hajszálvonal alul: ez egy beviteli mező
+  // felirat fent, középen (Nohemi, kicsi, halvány); az alsó hajszálvonal kikerült (Patrik: „a csíkot vegyük le alulról”)
   g.textAlign = 'center'; g.textBaseline = 'alphabetic';
   g.font = `400 ${it.ls * q}px ${FONT}`; if ('letterSpacing' in g) g.letterSpacing = (0.08 * it.ls * q) + 'px';
   g.fillStyle = `rgba(242,242,242,${TST.focus ? 0.8 : 0.55})`;
   g.fillText(tr({ hu: 'PRÓBÁLD KI · ÍRJ BELE', en: 'TRY IT · TYPE HERE' }), W / 2, it.ls * 1.2 * q);
   if ('letterSpacing' in g) g.letterSpacing = '0px';
-  g.fillStyle = `rgba(242,242,242,${TST.focus ? 0.45 : 0.18})`;
-  g.fillRect(W * 0.18, H - Math.max(1, q), W * 0.64, Math.max(1, q));
   if (!ktImg || !ktImg.naturalWidth) return;
+  // fókuszban, üres mezőnél a mintaszöveg halványan, helyőrzőként látszik (az első leütés lecseréli), a kurzor az elején
+  const ph = !TST.text, txt = ph ? TST.def : TST.text;
+  g.globalAlpha = ph ? 0.3 : 1;
   // a betűméret: legfeljebb 3 sor férjen el (hosszabb szövegnél kisebb lesz)
-  const txt = TST.text;
   let size = it.ts, lines = ktLines(txt, size, it.w * 0.96);
   for (let n = 0; n < 12 && lines.length > 3; n++) { size *= 0.9; lines = ktLines(txt, size, it.w * 0.96); }
   const lh = size * 1.12, sc = size / KURWA_TYPE.em, cap = KURWA_TYPE.cap * sc;
@@ -815,9 +815,11 @@ function drawTester(g, it, q) {
       const [ax, ay, aw, ah, ox, oy] = gq.gl;
       if (aw > 0) g.drawImage(ktImg, ax, ay, aw, ah, (x0 + gq.x + ox * sc) * q, (base + oy * sc) * q, aw * sc * q, ah * sc * q);
     });
-    if (li === lines.length - 1) { cx = (x0 + run.w) * q; cy = base * q; }
+    if (ph && li === 0) { cx = x0 * q - size * 0.12 * q; cy = base * q; }
+    else if (!ph && li === lines.length - 1) { cx = (x0 + run.w) * q; cy = base * q; }
   });
-  if (TST.focus && TST.caret) {                   // villogó kurzor a szöveg végén
+  g.globalAlpha = 1;
+  if (TST.focus && TST.caret) {                   // villogó kurzor a szöveg végén (helyőrzőnél az elején)
     g.fillStyle = 'rgba(242,242,242,0.9)';
     g.fillRect(cx + size * 0.06 * q, cy - cap * 1.1 * q, Math.max(1.5, size * 0.045) * q, cap * 1.3 * q);
   }
@@ -832,13 +834,19 @@ function testerInput(o) {
   // láthatatlan, de fókuszálható (telefonon így jön fel a billentyűzet); 16 px, hogy iOS-en ne nagyítson rá
   el.style.cssText = 'position:fixed;left:50%;top:40%;width:2px;height:2px;opacity:0.01;font-size:16px;border:0;padding:0;' +
     'margin:0;background:transparent;color:transparent;caret-color:transparent;pointer-events:none;z-index:-1';
-  el.value = TST.text;
+  el.value = '';
   const re = () => { TST.caret = true; TST.blinkT = 0; o.redraw(); };
   el.addEventListener('input', () => { TST.text = el.value; re(); });
-  el.addEventListener('focus', () => { TST.focus = true; re(); });
+  // rákattintva a mintaszöveget nem kell kitörölni (Patrik: „egyből törölje, ha elkezdünk írni”): amíg a mintaszöveg áll,
+  // a mező üres, a minta halványan helyőrzőként látszik, és az első leütés lecseréli; a saját, beírt szöveg megmarad
+  el.addEventListener('focus', () => {
+    TST.focus = true;
+    if (TST.text === TST.def) TST.text = el.value = '';
+    re();
+  });
   el.addEventListener('blur', () => {
     TST.focus = false;
-    if (!TST.text.trim()) { TST.text = el.value = TST.def; }   // üresen hagyva visszajön a mintaszöveg
+    if (!TST.text.trim()) { TST.text = TST.def; el.value = ''; }   // üresen hagyva visszajön a mintaszöveg
     re();
   });
   // a billentyűk ne görgessék a lapot és ne zárják be a projektet: Esc / Enter csak kilép a mezőből
