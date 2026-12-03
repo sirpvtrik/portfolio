@@ -137,5 +137,5 @@ export function iconsUpdate(dt) {
     else iconOver = null;
   }
   iconRing(dt, r, 1);
-  setCursorDim(document.querySelector('.pl:hover, .ct:hover, .lg:hover') ? 0.4 : 1);   // a lejátszó / névjegy fölött a kurzor is halványabb
+  setCursorDim(document.querySelector('.pl:hover, .ct:hover, .lg:hover, .flt:hover') ? 0.4 : 1);   // a lejátszó / névjegy / szűrő fölött a kurzor is halványabb
 }

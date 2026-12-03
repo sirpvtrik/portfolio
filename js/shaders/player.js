@@ -11,9 +11,15 @@ export const playerFS = /* glsl */`
   uniform float uGrad;                             // a Vissza gomb hoverje: világosabb, fentről lefelé szürkés átmenet
   uniform float uRimGlow;                          // hover / nyitva: a perem belső szélén fehér derengés (Patrik: a GET IN TOUCH-hoz
                                                    // hasonlóan a szélén legyen gradiens, ne szürküljön be teljesen)
+#ifdef RMAX
+  uniform float uRmax;                             // a szűrő panelje: a sarok legfeljebb ekkora (a Figmában 34 px), nem pill
+#endif
   float sdRB(vec2 p, vec4 r) {                     // pill alakú lekerekített téglalap
     vec2 h = r.zw * 0.5, c = r.xy + h;
     float rad = min(h.x, h.y);
+#ifdef RMAX
+    rad = min(rad, uRmax);
+#endif
     vec2 q = abs(p - c) - h + rad;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
   }

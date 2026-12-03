@@ -11,7 +11,7 @@ import { updateCursor } from './cursor.js';
 import { ctUpdate } from './contact.js';
 import { lgUpdate } from './langswitch.js';
 import { uiSlideUpdate } from './uislide.js';
-import './filter.js';                                // kategória-szűrő bal fent
+import { fltUpdate } from './filter.js';             // kategória-szűrő bal fent
 import { backUpdate, touchUpdate, iconsUpdate } from './backglass.js';
 import { updateHero } from './hero.js';
 import './perf.js';                                  // ?perf: teljesítmény-mérő (FPS, felbontás, szóló videók)
@@ -32,6 +32,7 @@ startLoop(dt => {
   uiSlideUpdate();           // a sarokelemek becsúszása (a pillek felúszása után)
   plUpdate(dt);              // a lejátszó blobja
   ctUpdate(dt);              // a névjegy-blob jobb felül
+  fltUpdate(dt);             // a kategória-szűrő bal fent
   lgUpdate(dt);              // a HU / EN váltó jobb alul
   backUpdate(dt);            // a Vissza gomb üvege
   touchUpdate(dt);           // a GET IN TOUCH gomb üvege (a projekt-oldal végén)

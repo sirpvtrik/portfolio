@@ -36,27 +36,28 @@ html, body { height: 100%; background: var(--bg); color: var(--fg); overflow: hi
 .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .dim { color: var(--dim); }
 .stack-label { display: grid; gap: 4px; }
-/* kategória-szűrő (js/filter.js) a bal felső sarokban: a sarok-feliratok mono, nagybetűs stílusában; a jelölőnégyzet
-   kis, vékony keretes négyzet, bejelölve fehérrel telik, halvány fényudvarral; a nem bejelölt sorok halványak */
-.flt { pointer-events: auto; display: grid; justify-items: start; gap: 12px; }
-.flt-h { font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--fg); background: none; border: 0; padding: 0; cursor: none; pointer-events: none; }
-.flt-h b { font-weight: 400; color: var(--dim); }
-.flt-l { display: grid; gap: 8px; }
-.flt-i { position: relative; display: grid; grid-template-columns: 9px auto auto; align-items: center; column-gap: 10px; color: rgba(236,236,238,.5); cursor: none; transition: color .2s ease; }
-.flt-i:hover { color: var(--fg); }
+/* kategória-szűrő (js/filter.js; Figma: Desktop – 24, node 364-60): csukva 57,6 px-es üvegkör a tölcsérrel, nyitva
+   üvegpanel (az üveget a WebGL rajzolja a .flt-in helyéből); Nohemi 16, a sorok előtt 10 px-es pötty */
+.flt { position: relative; flex: none; width: 57.6px; height: 57.6px; pointer-events: none; font: 400 16px 'Nohemi', var(--display); letter-spacing: 0; text-transform: none; text-align: left; }
+.flt-in { position: absolute; left: 0; top: 0; width: var(--fw, 130px); height: var(--fh, 280px); pointer-events: none; }
+.flt.open .flt-in { pointer-events: auto; }
+.flt, .flt * { cursor: none; }
+.flt-h { position: absolute; left: 0; top: 0; width: 57.6px; height: 57.6px; padding: 0; border: 0; border-radius: 28.8px; background: none; color: #f2f2f2; font: inherit; pointer-events: auto; }
+.flt.open .flt-h { width: var(--fw, 130px); }
+.flt-h svg { position: absolute; left: 16.8px; top: 16.8px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; transition: fill .25s ease; }
+.flt.on .flt-h svg { fill: currentColor; }        /* szűrés közben a tölcsér kitöltött */
+.flt-t { position: absolute; left: 50.8px; top: 28.8px; transform: translateY(-46%); line-height: 1; white-space: nowrap; }
+.flt-i { position: absolute; left: 0; right: 0; height: 31px; color: #aaa; transition: color .2s ease; }
+.flt-i:hover, .flt-i input:focus-visible ~ span { color: #f2f2f2; }
 .flt-i input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
-.flt-i i { width: 9px; height: 9px; box-sizing: border-box; border: 1px solid currentColor; border-radius: 2px; transition: background-color .2s ease, border-color .2s ease, box-shadow .25s ease; }
-.flt-i input:checked + i { background: #f2f2f2; border-color: #f2f2f2; box-shadow: 0 0 8px rgba(255,255,255,.45); }
-.flt-i input:checked ~ span { color: var(--fg); }
-.flt-i input:focus-visible + i { outline: 1px solid var(--fg); outline-offset: 3px; }
-.flt-i em { font-style: normal; color: var(--dim); opacity: .75; }
-.flt-all { margin-bottom: 4px; }
-@media (max-width: 720px) {   /* telefonon csak a fejléc látszik, koppintásra nyílik le a lista */
-  .flt-h { pointer-events: auto; padding: 6px 0; margin: -6px 0; }
-  .flt-h::after { content: ' +'; color: var(--dim); }
-  .flt.open .flt-h::after { content: ' −'; }
-  .flt:not(.open) .flt-l { display: none; }
-}
+.flt-i span { position: absolute; left: 50.8px; top: 50%; transform: translateY(-46%); line-height: 1; white-space: nowrap; }
+/* a pötty: szürke üveggolyó; bejelölve fehér, halvány fényudvarral (a fehér réteg áttűnik) */
+.flt-i i { position: absolute; left: 23.8px; top: 10.5px; width: 10px; height: 10px; border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, #a3a3a3 0, #5c5c5c 45%, #303030 100%); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.22); }
+.flt-i i::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 36% 30%, #fff 0, #ececec 55%, #d2d2d2 100%);
+  box-shadow: 0 0 6px rgba(255,255,255,.45); opacity: 0; transition: opacity .25s ease; }
+.flt-i input:checked + i::after { opacity: 1; }
+.flt-i input:focus-visible + i { outline: 1px solid #f2f2f2; outline-offset: 3px; }
 .top-right { display: flex; align-items: flex-start; gap: 14px; position: relative; text-align: right; }
 /* a fejléc logója pixelre igazítva (Patrik: „olyan, mintha pixeles lenne”): a viewBox (-4 -4 343 164) 4 egységes
    margója miatt a logó teteje korábban fél pixelre esett, és elmosódott szürke sávként rajzolódott. Most 0,17153 px /
@@ -237,7 +238,7 @@ html, body { height: 100%; background: var(--bg); color: var(--fg); overflow: hi
 /* nyitott projektnél a kezdőlap címkéi eltűnnek */
 .ui .row > .stack-label, .ui .row > .flt, .hint { transition: opacity .3s ease; }
 .project-open .ui .row > .stack-label, .project-open .ui .row > .flt, .project-open .hint { opacity: 0; }
-.project-open .ui .row > .flt { pointer-events: none; }
+.project-open .ui .row > .flt, .project-open .flt-h, .project-open .flt.open .flt-in { pointer-events: none; }
 
 /* ---------- Betöltő (intro.js vezérli) ---------- */
 /* A logó maga 157.71 × 73 px (Figma), a viewBox 4 egységnyi peremmel → a doboz 161.42 × 77.18 px */
