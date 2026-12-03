@@ -159,8 +159,12 @@ export function drumLayout(o) {
   const cols = mob ? 1 : 3, gx = mob ? 0 : 28 * f;
   let cw = mob ? vw - 72 : (1130 * f - 2 * gx) / 3, ch = cw * 1500 / 1052;
   if (ch > vh * (mob ? 0.62 : 0.66)) { ch = vh * (mob ? 0.62 : 0.66); cw = ch * 1052 / 1500; }
-  // a galéria sorai között nagy köz (Patrik: „nagy gapek vannak”): gépen egyszerre egy sor van a képen
-  const GrG = mob ? Math.max(28, vh * 0.04) : Math.max(120, vh * 0.4);
+  // KÉPEK KÖZÖTTI KÖZ: mindenhol egyforma (Patrik: „gapek mindenhol legyenek egységesek képek között … sokkal közelebb van a
+  // fölső kép”): a galéria sorai között, a nagy képek között (fókusz-lánc, focD), és a nagy képek / képsor / galéria előtt és
+  // után (Gi) is ennyi. Előtte a galéria sorai között 40%, a nagy képek között legalább 12%, a galéria előtt 14% volt.
+  // Gépen a galéria nagy köze (Patrik: „nagy gapek vannak”: egyszerre egy sor, egy kép van a képen), telefonon 7%.
+  const GI = mob ? Math.max(48, vh * 0.07) : Math.max(120, vh * 0.4);
+  const GrG = GI;                                                     // a galéria sorai között
   // a képek sarka (Patrik: „lehet nem kéne lekerekíteni a képeket”): szögletes; IMG_ROUND = true: a régi 20 px-es ív (a Figma-
   // méretben, telefonon 14). A telefonképernyők (app-videók) saját sarokíve (round) megmarad: az a telefon formája
   const radius = IMG_ROUND ? (mob ? 14 : 20 * f) : 0;
@@ -225,7 +229,9 @@ export function drumLayout(o) {
   };
   // két egymást követő fókusz-kép középpontjainak távolsága: a legkisebb, amelynél az átmenet minden pontján marad köztük hely
   const focD = (A, B) => {
-    const gmin = mob ? Math.max(40, vh * 0.06) : Math.max(64, vh * 0.12), hh = (it, u) => lerp(it.foc.hr, it.h, eF(u)) / 2;   // (előtte 5%: „nagyon közel vannak”)
+    // (a legkisebb köz menet közben a közös GI; mivel a kép teljes méretben gördül ki, ez éppen a két nagy kép köze,
+    // amikor az alsó középen áll; előtte legalább 12%, még előtte 5%: „nagyon közel vannak”)
+    const gmin = GI, hh = (it, u) => lerp(it.foc.hr, it.h, eF(u)) / 2;
     let D = (A.foc.hr + B.foc.hr) / 2 + gmin;
     for (let n = 0; n < 600; n++) {
       let ok = true;
@@ -260,8 +266,8 @@ export function drumLayout(o) {
   // szövegek, ott a képek sokkal közelebb lehetnek egymáshoz”, „az a táv legyen, mint a szöveg és a képek fölött”;
   // előtte G, ~0,12 képernyő)
   // A fókusz-elrendezéssel újra nagyobb (Patrik: „a gapek nagyon közel vannak egymáshoz”; a referencián nagy közök vannak):
-  // a nagy képek, a képsor és a galéria előtt / után a képernyő ~14%-a (telefonon 7%-a)
-  const Gi = mob ? Math.max(48, vh * 0.07) : Math.max(72, vh * 0.14);
+  // a nagy képek, a képsor és a galéria előtt / után a közös képköz (GI; előtte gépen a képernyő ~14%-a)
+  const Gi = GI;
   let lastGap = 0;
   const gap = v => { y += v; lastGap = v; };
   const CWd = vw - 170, sideW = CWd * 0.56, colT = CWd * 0.38;                    // a változatos elrendezés sávja, kép, szöveg-oszlop
