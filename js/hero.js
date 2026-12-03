@@ -7,7 +7,7 @@
 // a szöveg elhalványul, a logó felúszik a fejlécbe, és alulról jönnek a pillek. A fejléc logójára kattintva vissza.
 // A szöveget (piros csatorna) és a logót (zöld csatorna) egy vászonra rajzoljuk; a sugarakat a logó-maszkból sugárirányú
 // összegzéssel, a betűk peremét a szöveg-maszk gradienséből számolja a shader.
-import { scene, onLayer, LAYER_BG, bufSize } from './scene.js';
+import { scene, onLayer, LAYER_BG, bufSize, renderer } from './scene.js';
 import { fullscreenVS } from './shaders/fullscreen.js';
 import { setAway, markLit, clearLit } from './entrance.js';
 import { mode } from './pills.js';
@@ -99,7 +99,14 @@ const HU = {
   uTex: { value: tex }, uRes: { value: new THREE.Vector2(1, 1) }, uLamp: { value: new THREE.Vector2() }, uLogo: { value: new THREE.Vector2() },
   uOn: { value: 0 }, uA: { value: 0 }, uLift: { value: 0 }, uS: { value: 1 }, uReach: { value: 600 },
   uGlass: { value: 0 }, uCut: { value: 1e5 }, uLogoR: { value: 100 }, uBoxC: { value: new THREE.Vector2() }, uMaskC: { value: new THREE.Vector2() }, uLogoK: { value: 1 },
+  uTx: { value: 0 },
 };
+// a mip-szintet kézzel adjuk meg (texture2DLodEXT), nem a szomszéd képpontokból számolt deriváltból: a sugarak a lámpából
+// húzott érintőkön és a logó körüli körön kívül korán kilépnek, és ahol egy 2 × 2-es képpont-csoport egyik fele kilépett,
+// a másik fele értelmetlen deriváltat kapott (nem egységes vezérlésben ez nem definiált): telefonon (Apple GPU) egy durva
+// mip-szintről mintázott, így a kilépés határán, a fénnyel átellenes oldalon szaggatott fehér vonal rajzolódott ki
+// (Patrik képernyőképe). A szoftveres tesztgépen nem látszott. WebGL1-en kiterjesztés nélkül marad a régi mintavétel.
+const LOD_OK = renderer.capabilities.isWebGL2 || renderer.extensions.has('EXT_shader_texture_lod');
 const heroFS = /* glsl */`
   precision highp float;
   uniform sampler2D uTex;
@@ -110,9 +117,16 @@ const heroFS = /* glsl */`
   uniform float uLogoK;          // a maszkon rajzolt logó / a mostani logó mérete
   uniform float uLogoR;          // a logó köré írt kör sugara (puffer-pixel): csak ezen belül van mit összegyűjteni
   uniform float uCut;            // HOLD TO START: a nyaláb vége ennyire ér a logótól (puffer-pixel); nyomva tartva visszahúzódik
-  float T(vec2 p, float b) { return texture2D(uTex, p / uRes, b).r; }       // a szöveg (p: puffer-pixel, alulról)
-  float B(vec2 p) { return texture2D(uTex, p / uRes, 0.0).b; }              // a HOLD TO START
-  float G(vec2 p, float b) { return texture2D(uTex, p / uRes, b).g; }       // a logó
+  uniform float uTx;             // log2(maszk-texel / puffer-pixel): a mip-szint kézi számításához
+  #ifdef LOD_OK
+  // b: mip-szint a puffer-pixelhez mérve (ugyanaz, mint a régi bias 1:1-es leképezésnél)
+  vec4 S(vec2 p, float b) { return texture2DLodEXT(uTex, p / uRes, max(0.0, b + uTx)); }
+  #else
+  vec4 S(vec2 p, float b) { return texture2D(uTex, p / uRes, b); }
+  #endif
+  float T(vec2 p, float b) { return S(p, b).r; }                            // a szöveg (p: puffer-pixel, alulról)
+  float B(vec2 p) { return S(p, 0.0).b; }                                   // a HOLD TO START
+  float G(vec2 p, float b) { return S(p, b).g; }                            // a logó
   // isteni sugarak: a pontból a fényforrás (a logó mögött) felé haladva összegyűjtjük, mennyi logón megy át a sugár; a logó
   // betűi közti réseken átjutó fény nyalábokká áll össze. Tiszta, szemcse nélkül (Patrik: „ne legyen grain effektes”):
   // csak a sugár logót érintő szakaszán lépkedünk (a logó körüli körön belül), sűrűn és enyhén elmosott maszkon, így
@@ -128,10 +142,17 @@ const heroFS = /* glsl */`
     float t0 = clamp(-b - h, 0.0, dl), t1 = clamp(-b + h, 0.0, dl);
     if (t1 - t0 < 0.5) return 0.0;
     float s = 0.0;
+    #ifdef LOD_OK
+    // a régi, deriváltból adódó mip-szint utánzata: a lámpa felé haladó mintapontok a pont elmozdulásának (dl − t) / dl
+    // részével mozdulnak (a lámpa körül fordul a sugár), így messze a logótól élesebb a maszk, közel hozzá lágyabb
+    float lod = 2.0 + log2(max(1e-3, (dl - 0.5 * (t0 + t1)) / dl * uLogoK));
+    #else
+    float lod = 2.0;
+    #endif
     for (int i = 0; i < 48; i++) {
       if (float(i) >= n) break;
       vec2 sp = p + dir * mix(t0, t1, (float(i) + 0.5) / n);
-      s += G(uMaskC + (sp - uBoxC) * uLogoK, 2.0);                  // a maszk a logó mostani helyére és méretére igazítva
+      s += G(uMaskC + (sp - uBoxC) * uLogoK, lod);                  // a maszk a logó mostani helyére és méretére igazítva
     }
     s *= (t1 - t0) / dl / n;
     float L = length(p - uLogo);
@@ -182,6 +203,7 @@ const heroFS = /* glsl */`
   }`;
 const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
   uniforms: HU, vertexShader: fullscreenVS, fragmentShader: heroFS,
+  defines: LOD_OK ? { LOD_OK: 1 } : {}, extensions: { shaderTextureLOD: LOD_OK },
   transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
 }));
 mesh.frustumCulled = false; mesh.renderOrder = 50; mesh.visible = false;
@@ -338,6 +360,7 @@ export function updateHero(dt) {
   HU.uBoxC.value.set(L.x * sc, bufSize.y - L.cy * sc);
   HU.uMaskC.value.set(innerWidth / 2 * sc, bufSize.y - innerHeight / 2 * sc);
   HU.uLogoK.value = LOGO_BW / Math.max(1, L.w);
-  HU.uLogoR.value = 0.6 * L.w * sc;                              // a logó (343 × 164) fél átlója ~0,55 szélesség
+  HU.uLogoR.value = 0.6 * L.w * sc;
+  HU.uTx.value = Math.log2(Math.max(1, cv.width) / Math.max(1, bufSize.x));                              // a logó (343 × 164) fél átlója ~0,55 szélesség
   HU.uGlass.value = glassText ? 1 : 0;
 }
