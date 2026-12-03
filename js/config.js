@@ -12,9 +12,6 @@ export const PROJECTS = [
     detail: {   // Patrik szövege (HU / EN): a leírás a cím alatt (betűközzel szétnyílva jön, görgetésre összecsukódik), utána csak a képek
       // (Patrik: a portfólió-oldalra nem kell nyelvenként 1500 karakter; az elején egy leírás a munkáról)
       label: { hu: 'Display betűtípus', en: 'Display typeface' },
-      // a cím alatti adatsor (a középről kettényíló vonal alatt): 1 elem középen, 2 a két végén, 3 balra / középen / jobbra
-      // (az év még hiányzik: Patriktól; akkor: [év, 'Font', …])
-      info: ['Font', { hu: 'Display betűtípus', en: 'Display typeface' }],
       // a leírás az oldal elején (Patrik: „a projekt elejére akarok egy leírást a munkákról csak”; a képek között már nincs
       // szöveg): a jóváhagyott mondatokból
       intro: { hu: "Szláv space glam és techno-futurizmus egy betűtípusban: a KURWA latin betűi cirillnek hatnak, mégis bárki elolvassa őket. Display betűtípusnak készült, nagy felületekre: plakátokra, címekre, rövid feliratokra. A formái keményen szögletesek, ismerősek, mégis idegenek, mintha egy távoli rendszer jelzéseiről olvasnánk le őket. Plakátokon és egy kísérleti alkalmazás három képernyőjén mutatom meg, mire képes.", en: "Slavic space glam and techno-futurism in one typeface: KURWA's Latin letters look Cyrillic, yet anyone can read them. It was designed as a display typeface for large surfaces: posters, headlines, short labels. The forms are hard and angular, familiar yet foreign, as if read off the signals of a distant system. Posters and three screens of an experimental app show what it can do." },
@@ -55,8 +52,6 @@ export const PROJECTS = [
   { id: 'P03', name: 'Oldalra fújva',   cat: 'Print', meta: 'Zöldkönyv', image: 'assets/projects/oldalra-fujva/cover.webp', focus: [0.5, 0.52], color: [0.24, 0.92, 0.5],
     detail: {   // a projekt-aloldal saját szövege (a többi mező a DETAIL_TEST-ből jön)
       label: { hu: 'Zsebkönyv · Illusztráció', en: 'Pocketbook · Illustration' },
-      // a cím alatti adatsor (Patrik vázlata: „2025 · PRINT · XYZ”; az év és a harmadik elem még megerősítendő)
-      info: ['2025', 'Print', { hu: 'Zsebkönyv', en: 'Pocketbook' }],
       meta: [                                      // a nyitó adatlap sora (az év még hiányzik: Patriktól)
         { k: { hu: 'Kategória', en: 'Category' }, v: { hu: 'Print · Illusztráció', en: 'Print · Illustration' } },
         { k: { hu: 'Formátum', en: 'Format' }, v: { hu: 'Zsebkönyv', en: 'Pocketbook' } },
