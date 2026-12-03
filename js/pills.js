@@ -250,6 +250,14 @@ canvas.addEventListener('pointermove', e => {
   mx = ndc.x; my = ndc.y; pointerIn = true;
 });
 canvas.addEventListener('pointerleave', () => { pointerIn = false; });
+// az egér utolsó helye akkor is, ha épp nem a vásznon van (a projekt-oldal fedi): visszatéréskor ebből tudjuk, hogy a kurzor
+// már egy pill fölött áll, és nem kell megmozdítani (restorePills)
+let lastPX = -1, lastPY = -1, lastMouse = false;
+addEventListener('pointermove', e => { lastPX = e.clientX; lastPY = e.clientY; lastMouse = e.pointerType !== 'touch'; }, { passive: true, capture: true });
+// a torony kezelhető: alapállapotban, és visszatéréskor is (Patrik: „amikor visszamegyek a projektekhez, lassan reagál, pedig
+// éppen hoverelek”: előtte a visszaesés végéig, ~2–3 mp-ig semmire nem reagált); visszatéréskor csak a már leérkezett pill
+const live = () => mode === 'tower' || mode === 'returning';
+const ready = i => pillShown(i) && (mode === 'tower' || pills[i].landed);
 
 /* ---------- Görgetés: lendület, súrlódás, ráugrás ---------- */
 let scrollPos = 0, dragging = false, dragY = 0, dragMoved = 0, lastDragT = 0;
@@ -258,12 +266,12 @@ const clampV = v => Math.max(-14, Math.min(14, v));
 const inHero = () => !!(window.MPIntro && window.MPIntro.heroOn);   // a hero alatt a torony nem görög (js/hero.js)
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  if (mode !== 'tower' || inHero()) return;
+  if (!live() || inHero()) return;
   const k = e.deltaMode === 1 ? 1.6 : (e.deltaMode === 2 ? 20 : 0.045);
   scrollVel = clampV(scrollVel + e.deltaY * k);
 }, { passive: false });
 canvas.addEventListener('pointerdown', e => {
-  if (mode !== 'tower' || inHero()) return;
+  if (!live() || inHero()) return;
   dragging = true; dragY = e.clientY; dragMoved = 0; lastDragT = performance.now();
   scrollVel = 0;
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
@@ -284,18 +292,18 @@ const endDrag = () => {
 canvas.addEventListener('pointerup', e => {
   const wasDrag = dragMoved > 6;
   endDrag();
-  if (wasDrag || mode !== 'tower' || inHero()) return;
+  if (wasDrag || !live() || inHero()) return;
   // kattintás (nem húzás): ha pillre esett, kiválasztjuk
   ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   camera.layers.set(0);
   ray.setFromCamera(ndc, camera);
-  const hit = ray.intersectObjects(hitTargets, false).find(h => pillShown(h.object.userData.index));
+  const hit = ray.intersectObjects(hitTargets, false).find(h => ready(h.object.userData.index));
   if (hit) selectPill(hit.object.userData.index);
 });
 canvas.addEventListener('pointercancel', endDrag);
 document.addEventListener('keydown', e => {
   if (e.target && (/INPUT|BUTTON/.test(e.target.tagName) || (e.target.closest && e.target.closest('#vol')))) return;
-  if (mode !== 'tower' || inHero()) return;
+  if (!live() || inHero()) return;
   if (e.key === 'ArrowDown') { scrollVel = clampV(scrollVel + 5); e.preventDefault(); }
   if (e.key === 'ArrowUp') { scrollVel = clampV(scrollVel - 5); e.preventDefault(); }
 });
@@ -359,8 +367,13 @@ export function restorePills(keep = -1) {
     pl.drz = stay ? 0 : (Math.random() - 0.5) * 0.8; pl.dvrz = 0;
     pl.ds = 1; pl.dz = 0; pl.delay = stay ? 0 : j * 0.06;
     pl.holder.visible = true; pl.taken = false; pl.glass.visible = pl.back.visible = true;
+    pl.landed = stay;                                          // a helyén maradó pill rögtön hoverelhető
     pl.lf.rotation.z = 0; pl.lf.material.opacity = 1; if (pl.img) pl.img.mesh.rotation.z = 0;   // a halomban megfordított felirat vissza
   });
+  // ha az egér a vászon fölött áll (a projekt-oldal eltűnt alóla), nem kell megmozdítani: a hover rögtön indul
+  if (lastMouse && lastPX >= 0 && document.elementFromPoint(lastPX, lastPY) === canvas) {
+    ndc.set(lastPX / innerWidth * 2 - 1, -(lastPY / innerHeight) * 2 + 1); mx = ndc.x; my = ndc.y; pointerIn = true;
+  }
 }
 function updateDrop(dt) {
   modeT += dt;
@@ -379,12 +392,14 @@ function updateDrop(dt) {
       } else {                                                    // a torony kettényílik: fel / le, ki a képből
         const t = Math.min(1, (modeT - pl.delay) / 1.05), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
         pl.dy = (pl.dy0 || 0) + ((pl.sp || 0) - (pl.dy0 || 0)) * e;
+        pl.drz = damp(pl.drz, 0, 6, dt);                          // (ha visszaesés közben nyitottak meg egy projektet, ne maradjon ferde)
         if (t < 1) busy = true;
       }
     } else {                                                      // returning: rugó → kis túllendülés, folyékony leérkezés
       const k = 70, d = 11;
       pl.dvy += (-pl.dy * k - pl.dvy * d) * dt; pl.dy += pl.dvy * dt;
       pl.dvrz += (-pl.drz * k - pl.dvrz * d) * dt; pl.drz += pl.dvrz * dt;
+      if (!pl.landed && Math.abs(pl.dy) < 0.15 && Math.abs(pl.dvy) < 1.5) pl.landed = true;   // innentől hoverelhető (a túllendülésnél nem villog)
       if (Math.abs(pl.dy) + Math.abs(pl.dvy) > 0.004) busy = true;
     }
   });
@@ -407,19 +422,18 @@ export function updatePills(dt) {
   let h = -1;
   if (mode === 'away') return;                 // nincs mit mozgatni / rajzolni
   if (mode !== 'tower') updateDrop(dt);
-  if (pointerIn && mode === 'tower') {
+  if (pointerIn && live()) {
     camera.layers.set(0);
     ray.setFromCamera(ndc, camera);
-    const hit = ray.intersectObjects(hitTargets, false).find(q => pillShown(q.object.userData.index) && pills[q.object.userData.index].fv > 0.5);
+    const hit = ray.intersectObjects(hitTargets, false).find(q => ready(q.object.userData.index) && pills[q.object.userData.index].fv > 0.5);
     if (hit) h = hit.object.userData.index;
   }
   if ((dragging && dragMoved > 6) || Math.abs(scrollVel) > 2.5) h = -1;   // görgetés közben nincs kiemelés
   if (mode === 'leaving') h = selected;          // a kiválasztott szemben marad, amíg a többi leesik
-  if (mode === 'returning') h = -1;
   if (h !== hovered) {
     hovered = h; setCaption(h);                  // a kurzor a színpadon rejtett: helyette az egérfény látszik (js/cursor.js)
     // a pill fölé vitt kurzorra a projekt képei (és videói) már töltődnek: mire rákattint, ott lesznek (preload.js)
-    if (h >= 0 && mode === 'tower') prefetchProject(PROJECTS[h].detail ? Object.assign({}, DETAIL_TEST, PROJECTS[h].detail) : DETAIL_TEST);
+    if (h >= 0 && live()) prefetchProject(PROJECTS[h].detail ? Object.assign({}, DETAIL_TEST, PROJECTS[h].detail) : DETAIL_TEST);
   }
 
   // görgetés fizika
