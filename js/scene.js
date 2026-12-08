@@ -18,8 +18,9 @@ renderer.setClearColor(0x000000, 1);
    6 = a kurzor: mindig legfelül (Patrik: ne kerüljön a képek, pillek mögé); a kész kép kis darabját nagyítja (curSnap) */
 export const LAYER_BG = 1, LAYER_GLASS = 2, LAYER_BLIT = 3, LAYER_PL = 4, LAYER_TEXT = 5, LAYER_CUR = 6;
 // a kurzor üvegének: a kész kép egy négyzetét (a kurzor körül) minden kockában ide másoljuk, a kurzor ebből nagyít
-// fedőréteg (a galéria nagyítása, lightbox.js): a lejátszó után, a kurzor előtt rajzol, ha be van állítva
-export const overlay = { render: null };
+// fedőréteg (a galéria nagyítása, lightbox.js): a lejátszó után, a kurzor előtt rajzol, ha be van állítva.
+// hold: a fedőréteg kéri, hogy a háttér álljon (lásd lent, applyHold)
+export const overlay = { render: null, hold: false };
 export const curSnap = { size: 384, pos: new THREE.Vector2(), on: false, tex: null };
 if (THREE.FramebufferTexture) {
   curSnap.tex = new THREE.FramebufferTexture(curSnap.size, curSnap.size, THREE.RGBAFormat);
@@ -91,7 +92,45 @@ resize();
 
 /* ---------- Render loop ---------- */
 const clock = new THREE.Clock();
+// Álló háttér teljes felbontáson (a nagyítás idejére; Patrik: „pixeles, ha rákattintok”): az önszabályozó felbontás
+// gyengébb gépen lejjebb veszi a rajzolási felbontást (retinán akár 1×-re), és a nagy kép is ebben rajzolódott,
+// elmosódott, pixeles lett. Amíg a nagyítás nyitva van, a háttér úgyis csak elmosva, teljesen letakarva látszik:
+// az oldalt nem rajzoljuk újra (a lightbox.js a meglévő, elmosott képét teszi alá), és a vászon közben a készülék
+// teljes felbontásán fut (legfeljebb 2×). A render target nem méreteződik át (felesleges, és akadna tőle), csak a
+// vászon, a bufSize és az uRes (a kurzor ebből számol); visszaváltáskor a resize() mindent visszaállít.
+// A kockák elején váltunk, a frissítések (update) előtt, így egy kockán belül minden ugyanazzal a mérettel számol.
+let held = false, heldPR = 1;
+function applyHold() {
+  if (overlay.hold === held) return;
+  held = overlay.hold;
+  if (held) {
+    heldPR = renderer.getPixelRatio();
+    const full = Math.min(window.devicePixelRatio || 1, 2);
+    if (full > heldPR + 0.01) {
+      renderer.setPixelRatio(full);
+      renderer.getDrawingBufferSize(bufSize);
+      U.uRes.value.copy(bufSize);
+    }
+  } else {
+    renderer.setPixelRatio(heldPR);
+    resize();
+    fpsHold = Math.max(fpsHold, 45);        // az átmeneti kockák ne számítsanak a felbontás-szabályozásba
+  }
+}
 function render() {
+  if (held) {
+    renderer.setRenderTarget(null);
+    renderer.autoClear = false;
+    renderer.clear();
+    if (overlay.render) overlay.render(true);
+    if (curSnap.on && curSnap.tex) {
+      renderer.copyFramebufferToTexture(curSnap.pos, curSnap.tex);
+      camera.layers.set(LAYER_CUR);
+      renderer.render(scene, camera);
+    }
+    renderer.autoClear = true;
+    return;
+  }
   // 1) háttér + címkék → render target (ezt töri meg az üveg)
   camera.layers.set(LAYER_BG);
   renderer.setRenderTarget(rt);
@@ -128,6 +167,7 @@ let fpsT = 0, fpsSum = 0, fpsN = 0, fpsHold = 240;
 function adaptResolution() {
   const now = performance.now(), d = now - fpsT; fpsT = now;
   if (window.MPIntro && window.MPIntro.t2 == null) return;      // a betöltő alatt nem mérünk
+  if (held) return;                                              // a nagyítás alatt (álló háttér) nem mérünk
   if (fpsHold > 0) { fpsHold--; return; }
   if (d > 250 || d <= 0) return;
   fpsSum += d; fpsN++;
@@ -139,6 +179,7 @@ function adaptResolution() {
 export function startLoop(update) {
   function frame() {
     const dt = Math.min(clock.getDelta(), 0.05);
+    applyHold();
     adaptResolution();
     update(dt);
     render();

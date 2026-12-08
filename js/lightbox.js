@@ -44,7 +44,7 @@ const imgVS = 'uniform vec4 uR; varying vec2 vUv; void main() { vUv = uv; gl_Pos
 // uRR: a kép mérete és sarokíve (px); a telefonképernyők (app-videók) sarka lekerekített, mint a kártyán (az MP4 sarka fekete)
 const imgFS = `uniform sampler2D uMap; uniform float uA, uFlip; uniform vec3 uRR; varying vec2 vUv;
   void main() {
-    vec4 t = texture2D(uMap, uFlip > 0.5 ? vec2(vUv.x, 1.0 - vUv.y) : vUv);
+    vec4 t = texture2D(uMap, uFlip > 0.5 ? vec2(vUv.x, 1.0 - vUv.y) : vUv, -0.5);   // kicsinyítve is éles (mipmap-eltolás)
     float m = 1.0;
     if (uRR.z > 0.5) {
       vec2 q = abs((vUv - 0.5) * uRR.xy) - uRR.xy * 0.5 + uRR.z;
@@ -65,13 +65,13 @@ nameTex.minFilter = THREE.LinearFilter; nameTex.generateMipmaps = false;
 nameM.uniforms.uMap.value = nameTex;
 
 // állapot: o a drum.js eleme (o.scr: a kártya mostani helye a képernyőn, CSS px), x: 0 (a helyén) … 1 (nagyban), rugóval
-let o = null, x = 0, v = 0, goal = 0, tex = null, ownTex = false, aspect = 1, nameW = 0, nameH = 0, video = null, wasLoop = false;
+let o = null, x = 0, v = 0, goal = 0, tex = null, ownTex = false, aspect = 1, natW = 0, nameW = 0, nameH = 0, video = null, wasLoop = false;
 export const lbOpenNow = () => !!o && goal > 0;           // nyitva (vagy nyílik): a bemenet ide tartozik
 export const lbActive = () => !!o;
 
 export function lbOpen(item) {
   if (o) lbFinish();
-  o = item; goal = 1; v = 0; x = 0;
+  o = item; goal = 1; v = 0; x = 0; natW = 0;
   o.lbHide = true;
   const it = o.it;
   aspect = it.w / it.h;
@@ -80,7 +80,7 @@ export function lbOpen(item) {
     try { video.currentTime = 0; } catch (_) {}
     const pr = video.play(); if (pr && pr.catch) pr.catch(() => {});
     tex = o.texs[0]; ownTex = false; imgM.uniforms.uFlip.value = 1;
-    if (video.videoWidth) aspect = video.videoWidth / video.videoHeight;
+    if (video.videoWidth) { aspect = video.videoWidth / video.videoHeight; natW = video.videoWidth; }
   } else {                                                // kép: a teljes felbontású forrás (a gyorsítótárból); addig a kártya vászna
     imgM.uniforms.uFlip.value = 0;
     const im = readyImage(it.src);
@@ -110,18 +110,20 @@ function useImage(im) {
   if (ownTex && tex) tex.dispose();
   tex = new THREE.Texture(im); tex.needsUpdate = true; ownTex = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  aspect = im.naturalWidth / im.naturalHeight;
+  aspect = im.naturalWidth / im.naturalHeight; natW = im.naturalWidth;
   imgM.uniforms.uMap.value = tex;
 }
 export function lbClose() {
   if (!o || goal === 0) return;
   goal = 0;
+  overlay.hold = false;                                   // a háttér újra él (a következő kocka elején vált vissza)
   document.body.classList.add('lb-out'); document.body.classList.remove('lb-open');
   setTimeout(() => { if (goal === 0) document.body.classList.remove('lb-out'); }, 500);
 }
 function lbFinish() {
   if (!o) return;
   o.lbHide = false;
+  overlay.hold = false;
   if (video) { video.loop = wasLoop; video = null; }
   if (ownTex && tex) tex.dispose();
   tex = null; ownTex = false; o = null; x = 0; v = 0; goal = 0;
@@ -143,51 +145,62 @@ export function lbUpdate(dt, reduced) {
   }
   // csukáskor, amint a kép a kártya helyére ért, a kártya azonnal visszajön (ne legyen egy üres kocka sem)
   if (goal === 0 && x < 0.012) lbFinish();
+  // szinte teljesen kinyílva a háttér megáll, és a vászon teljes felbontásra vált (scene.js: applyHold): így a nagy
+  // kép a gép felbontás-takarékossága mellett is éles (a háttér addigra teljesen elmosott, letakart)
+  else if (goal === 1 && x > 0.985) overlay.hold = true;
 }
 
 // rajz (scene.js, a lejátszó üvege után, a kurzor előtt)
 const zero = new THREE.Vector2();
-overlay.render = () => {
+// held: álló háttér (scene.js applyHold): nincs új pillanatkép és elmosás, a legutóbbi elmosott kép kerül alá, fedve
+overlay.render = held => {
   if (!o || !o.scr) return;
   const k = clamp(x, 0, 1), kb = ease(k);
   // (ugyanaz a küszöb, mint az lbUpdate-ben: amíg a kártya rejtve van, a nagy kép mindig kirajzolódik, nincs üres kocka)
   if (goal === 0 && x < 0.012) return;
   const gl = renderer.getContext(), pr = renderer.getPixelRatio();
   const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, cw = W / pr, ch = H / pr;
-  // 1) a kész kép → mipmapes textúra
-  if (!snap || snapW !== W || snapH !== H) {
-    if (snap) snap.dispose();
-    snap = new THREE.FramebufferTexture(W, H, THREE.RGBAFormat);
-    snap.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; snap.magFilter = THREE.LinearFilter;
-    snapW = W; snapH = H;
-    const w4 = Math.max(4, Math.round(cw / 4)), h4 = Math.max(4, Math.round(ch / 4));
-    rtA.setSize(w4, h4); rtB.setSize(w4, h4);
-  }
-  renderer.copyFramebufferToTexture(zero, snap);
-  if (mips) {
-    const p = renderer.properties.get(snap);
-    if (p.__webglTexture) { renderer.state.bindTexture(gl.TEXTURE_2D, p.__webglTexture); gl.generateMipmap(gl.TEXTURE_2D); renderer.state.unbindTexture(); }
-  }
-  // 2) elmosás negyed felbontáson (a minták köze a nyitással nő: ahogy nyílik, egyre jobban elmosódik)
-  const sp = 2.1 * kb, w4 = rtA.width, h4 = rtA.height;
   const prevAuto = renderer.autoClear;
-  renderer.autoClear = true;
-  quad.material = blurM;
-  blurM.uniforms.uTex.value = snap; blurM.uniforms.uDir.value.set(sp / w4, 0);
-  renderer.setRenderTarget(rtA); renderer.render(scn, cam);
-  blurM.uniforms.uTex.value = rtA.texture; blurM.uniforms.uDir.value.set(0, sp / h4);
-  renderer.setRenderTarget(rtB); renderer.render(scn, cam);
-  renderer.setRenderTarget(null);
+  if (!held) {
+    // 1) a kész kép → mipmapes textúra
+    if (!snap || snapW !== W || snapH !== H) {
+      if (snap) snap.dispose();
+      snap = new THREE.FramebufferTexture(W, H, THREE.RGBAFormat);
+      snap.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; snap.magFilter = THREE.LinearFilter;
+      snapW = W; snapH = H;
+      const w4 = Math.max(4, Math.round(cw / 4)), h4 = Math.max(4, Math.round(ch / 4));
+      rtA.setSize(w4, h4); rtB.setSize(w4, h4);
+    }
+    renderer.copyFramebufferToTexture(zero, snap);
+    if (mips) {
+      const p = renderer.properties.get(snap);
+      if (p.__webglTexture) { renderer.state.bindTexture(gl.TEXTURE_2D, p.__webglTexture); gl.generateMipmap(gl.TEXTURE_2D); renderer.state.unbindTexture(); }
+    }
+    // 2) elmosás negyed felbontáson (a minták köze a nyitással nő: ahogy nyílik, egyre jobban elmosódik)
+    const sp = 2.1 * kb, w4 = rtA.width, h4 = rtA.height;
+    renderer.autoClear = true;
+    quad.material = blurM;
+    blurM.uniforms.uTex.value = snap; blurM.uniforms.uDir.value.set(sp / w4, 0);
+    renderer.setRenderTarget(rtA); renderer.render(scn, cam);
+    blurM.uniforms.uTex.value = rtA.texture; blurM.uniforms.uDir.value.set(0, sp / h4);
+    renderer.setRenderTarget(rtB); renderer.render(scn, cam);
+    renderer.setRenderTarget(null);
+  }
   renderer.autoClear = false;
-  // a nagy kép helye: a kártyáról (o.scr) a képernyő közepére, a saját arányában
-  const mob = cw <= 720, mw = mob ? cw - 32 : cw - 180, mh = mob ? ch - 190 : ch - 200;
+  // a nagy kép helye: a kártyáról (o.scr) a képernyő közepére, a saját arányában, a lehető legnagyobban (Patrik:
+  // „nyíljon meg picit nagyobban, legyen értelme, ha már rákattintok”; előtte gépen a képernyő − 180 × − 200 px-be
+  // fért, a fekvő képek alig lettek nagyobbak, mint a lapon). Alatta a neve (ha van), a kettő együtt középen.
+  // Legfeljebb a forrás 1,25-szöröse (CSS px-ben), hogy nagy, 1×-es monitoron se nyúljon szét pixelesre.
+  const mob = cw <= 720, nm = nameW > 8 ? 14 + nameH : 0;
+  const mw = mob ? cw - 16 : cw - 80, mh = mob ? ch - 32 - nm : ch - 72 - nm;
   let tw = mw, th = tw / aspect;
   if (th > mh) { th = mh; tw = th * aspect; }
-  const tcy = ch / 2 - (mob ? 6 : 10);
+  if (natW > 0 && tw > natW * 1.25) { tw = natW * 1.25; th = tw / aspect; }
+  const tcy = (ch - nm) / 2;
   const s = o.scr, cx = lerp(s.cx, cw / 2, x), cy = lerp(s.cy, tcy, x), w = lerp(s.w, tw, x), h = lerp(s.h, th, x);
   // 3) az üveges háttér
   quad.material = compM;
-  compM.uniforms.uK.value = kb; compM.uniforms.uRes.value.set(W, H); compM.uniforms.uSh.value = 46 * pr * kb + 1;
+  compM.uniforms.uK.value = held ? 1 : kb; compM.uniforms.uRes.value.set(W, H); compM.uniforms.uSh.value = 46 * pr * kb + 1;
   compM.uniforms.uRect.value.set(cx * pr, (ch - cy) * pr, w / 2 * pr, h / 2 * pr);
   renderer.render(scn, cam);
   // 4) a nagy kép (teljes fényerővel; a helyén a kártya rejtve, onnan nő ki)
