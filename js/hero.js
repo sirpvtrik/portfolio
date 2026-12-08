@@ -29,7 +29,10 @@ let fontOk = false;
 
 function drawText() {
   const W = innerWidth, H = innerHeight, dpr = Math.min(1.5, devicePixelRatio || 1);
-  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const nw = Math.round(W * dpr), nh = Math.round(H * dpr);
+  // új méret (átméretezés, telefon elforgatása): a GPU-n újra kell foglalni (WebGL2-ben a three.js egyszer foglal helyet,
+  // texStorage2D; a más méretű vászon különben nem kerülne fel, vagy csak részben)
+  if (nw !== cv.width || nh !== cv.height) { cv.width = nw; cv.height = nh; tex.dispose(); }
   const g = cv.getContext('2d');
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height);
