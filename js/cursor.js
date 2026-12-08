@@ -4,7 +4,8 @@
 // fényudvarral. Mozgás közben cseppként nyúlik a mozgás irányában, megállva rugósan visszaugrik kerekre. Kattintásra
 // (lenyomva) a lyuk összeszűkül és fehérbe megy át, a perem behúzódik; elengedve rugósan visszanyílik.
 // A nyom 6 pontja rugóval követi egymást (az első a kurzort, a többi az előzőt): ettől folyékony, nyúlós.
-// Érintőképernyőn: húzás / görgetés közben az ujjat követi, elengedve elhalványul (a kis fénypont is).
+// Érintőképernyőn nincs kurzor (Patrik: „kurzort telefonon tiltsuk le”): sem a gyűrű, sem a fénye (a pillek pereme sem
+// kapja el az ujjat); korábban húzás közben az ujjat követte. Egérrel (érintős gépen is) marad.
 import { WU } from './waves.js';
 import { U, scene, onLayer, LAYER_CUR, curSnap, bufSize } from './scene.js';
 import { fullscreenVS } from './shaders/fullscreen.js';
@@ -12,7 +13,7 @@ import { damp } from './util.js';
 
 const N = 6;
 const pts = Array.from({ length: N }, () => ({ x: -9999, y: -9999, vx: 0, vy: 0 }));
-let tx = -9999, ty = -9999, inside = false, seen = false, isTouch = false, touching = false;
+let tx = -9999, ty = -9999, inside = false, seen = false, isTouch = false;
 let energy = 0, base = 0, lastX = 0, lastY = 0, speed = 0, vx = 0, vy = 0, magnet = false;
 // gombra érve a kurzor a gomb formáját veszi fel (js/backglass.js rajzolja): ilyenkor a gyűrű itt eltűnik
 export function setCursorMagnet(v) { magnet = v; }
@@ -84,9 +85,7 @@ function move(e) {
   inside = true;
 }
 window.addEventListener('pointermove', move, { passive: true });
-window.addEventListener('pointerdown', e => { move(e); if (e.pointerType === 'touch') touching = true; }, { passive: true });
-window.addEventListener('pointerup', e => { if (e.pointerType === 'touch') touching = false; }, { passive: true });
-window.addEventListener('pointercancel', () => { touching = false; }, { passive: true });
+window.addEventListener('pointerdown', move, { passive: true });
 document.addEventListener('pointerleave', () => { inside = false; });
 document.documentElement.addEventListener('mouseleave', () => { inside = false; });
 
@@ -96,12 +95,12 @@ export function updateCursor(dt) {
   const d = Math.hypot(tx - lastX, ty - lastY);
   lastX = tx; lastY = ty;
   speed = damp(speed, d / Math.max(dt, 1e-3), 10, dt);
-  const target = Math.min(1, speed / 1400);
+  const target = isTouch ? 0 : Math.min(1, speed / 1400);
   energy = damp(energy, target, target > energy ? 6 : 1.1, dt);
-  // a kurzor kis fénye: egérrel mindig látszik (ha az ablakban van), érintésnél csak húzás közben
+  // a kurzor: egérrel mindig látszik (ha az ablakban van), érintésnél soha
   const ready = !window.MPIntro || (window.MPIntro.t2 != null && !window.MPIntro.heroOn);   // a hero alatt nincs (Patrik: a fénnyel játszunk, a kurzor ne látszódjon)   // a betöltő alatt nincs kurzor
   dim = damp(dim, dimT, 8, dt);
-  base = damp(base, ready && !magnet && (isTouch ? touching : inside) ? dim : 0, magnet ? 30 : 4, dt);
+  base = isTouch ? 0 : damp(base, ready && !magnet && inside ? dim : 0, magnet ? 30 : 4, dt);
   // rugós nyom: az első pont a kurzort, a többi az előzőt követi, egyre lazábban
   const H = innerHeight, dpr = WU.uRes.value.y / H;
   for (let i = 0; i < N; i++) {

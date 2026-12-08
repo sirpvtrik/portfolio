@@ -31,7 +31,8 @@ let pickFn = null, keep = -1;
 let pillW = 0;                              // a halom pilljeinek szélessége (oldal-pixel): a build() számolja, hogy a halom ne érjen a gombig
 export function onHeapPick(fn) { pickFn = fn; }
 export function heapKeep(i) { keep = i; }
-export const heapDebug = () => ({ v: pageV, vw: cfg && cfg.vw, bodies: bodies.map(b => ({ i: b.plIndex, x: b.position.x, y: b.position.y })) });   // (hibakereséshez)
+export const heapDebug = () => ({ v: pageV, vw: cfg && cfg.vw, vh: cfg && cfg.vh, ceil: cfg && cfg.ceil, floor: cfg && cfg.floor, pillW, settled,
+  top: bodies.length ? Math.min(...bodies.map(b => b.bounds.min.y)) : null, bodies: bodies.map(b => ({ i: b.plIndex, x: b.position.x, y: b.position.y })) });   // (hibakereséshez)
 
 // cfg: { floor, width, k, vh, vw, pillW, ceil } (oldal-pixelben: x a képernyő közepétől, y a lap tetejétől; ceil: a GET IN
 // TOUCH gomb alja, eddig nőhet a halom)
@@ -49,30 +50,43 @@ export function resetHeap() {
 function build() {
   const M = window.Matter, { floor, width } = cfg;
   engine = M.Engine.create({ gravity: { x: 0, y: 1, scale: 0.0019 }, positionIterations: 10, velocityIterations: 8, constraintIterations: 6 });
-  const wall = { isStatic: true, friction: 0.5 };
+  // csak a szűrő szerint látható projektek pilljei hullanak le (js/filter.js)
+  const list = pills.map((pl, i) => i).filter(i => i !== selectedIndex() && pillShown(i)).sort(() => Math.random() - 0.5);
+  const cnt = Math.max(1, list.length), mob = !!cfg.mob;
+  // a halom ne nőjön a GET IN TOUCH gombig (Patrik: telefonon belelógott): a halom magassága nagyjából a pillek összterülete /
+  // a szélesség (gépen 0,553: a véletlen halom ritkasága, iPhone-méreten mérve); ha a megadott méretű pillekből túl magas
+  // lenne, kisebbek lesznek (legfeljebb a képernyő 1/3,3-áig, alatta pixelesek). Szűrésnél, kevesebb pillnél maradhatnak nagyok.
+  // Telefonon (Patrik: „legyenek kicsit nagyobbak … de legyen hely nekik leesni”) a hely szűkös (a gomb alatt ~400 px), ezért:
+  // a két fal a pill szélességének 8%-ával a képernyő széle mögött van (a szélső pillek vége kicsit kilóghat, így a halom
+  // szélesebb és alacsonyabb; 12%-nál a falnak dőlő, álló pill felirata a képernyő széléig ért), és a pillek csúszósabbak,
+  // kisebb a fizikai ráhagyásuk, így sűrűbben fekszenek (0,517; Matter.js-szimulációval mérve); a fal is csúszós, így
+  // ritkábban ékelődik fel egy pill magasra. Így ~10%-kal nagyobbak, és a halom teteje ugyanúgy a gomb alatt marad.
+  const room = cfg.ceil != null ? Math.max(0, floor - cfg.ceil - (mob ? 12 : 16)) : Infinity;
+  let fit;
+  if (!mob) fit = Math.sqrt(room * 0.9 * width / (0.553 * cnt));
+  else {                                   // c·n·w² = R·(szélesség + 2·0,08·w), w-re megoldva
+    const R = room * 0.92, c = 0.517 * cnt, B = 0.16 * R;
+    fit = isFinite(R) ? (B + Math.sqrt(B * B + 4 * c * R * width)) / (2 * c) : Infinity;
+  }
+  pillW = Math.max(Math.min(cfg.pillW, width / 3.3), Math.min(cfg.pillW, fit));
+  const pillH = pillW * PH / PW;
+  const pad = mob ? 1.05 : 1.07, bleed = mob ? 0.08 * pillW : 0;
+  const wall = { isStatic: true, friction: 0.5 }, side = { isStatic: true, friction: mob ? 0.05 : 0.5 };
   const T = 2000, H = 20000;
   M.Composite.add(engine.world, [
     M.Bodies.rectangle(0, floor + T / 2, width + 2 * T, T, wall),                       // padló
-    M.Bodies.rectangle(-width / 2 - T / 2, floor - H / 2, T, H, wall),                 // bal fal (a képernyő széle)
-    M.Bodies.rectangle(width / 2 + T / 2, floor - H / 2, T, H, wall),                  // jobb fal
+    M.Bodies.rectangle(-width / 2 - bleed - T / 2, floor - H / 2, T, H, side),         // bal fal (a képernyő széle; telefonon kicsit mögötte)
+    M.Bodies.rectangle(width / 2 + bleed + T / 2, floor - H / 2, T, H, side),          // jobb fal
   ]);
   // véletlen sorrendben, a kép fölül, egymás fölött lépcsőzve hullanak le, véletlen szögben és pörgéssel
-  // csak a szűrő szerint látható projektek pilljei hullanak le (js/filter.js)
-  const list = pills.map((pl, i) => i).filter(i => i !== selectedIndex() && pillShown(i)).sort(() => Math.random() - 0.5);
-  // a halom ne nőjön a GET IN TOUCH gombig (Patrik: telefonon belelógott): a halom magassága nagyjából a pillek összterülete /
-  // a szélesség (0,55: a véletlen halom ritkasága, iPhone-méreten mérve); ha a megadott méretű pillekből túl magas lenne,
-  // kisebbek lesznek (legfeljebb a képernyő 1/3,3-áig, alatta pixelesek). Szűrésnél, kevesebb pillnél maradhatnak nagyok.
-  const room = cfg.ceil != null ? Math.max(0, floor - cfg.ceil - 16) : Infinity;
-  const fit = Math.sqrt(room * 0.9 * width / (0.553 * Math.max(1, list.length)));
-  pillW = Math.max(Math.min(cfg.pillW, width / 3.3), Math.min(cfg.pillW, fit));
-  const pillH = pillW * PH / PW;
   const top = pageV - pillH;
   list.forEach((i, n) => {
     const x = (Math.random() - 0.5) * (width - pillW);
     const y = top - n * pillH * 1.25 - Math.random() * pillH;
-    // a fizikai test kicsit nagyobb a látható pillnél (7%): így a pillek nem érnek egymáshoz és a padlóhoz, levegősek maradnak
-    const b = M.Bodies.rectangle(x, y, pillW * 1.07, pillH * 1.07, {
-      chamfer: { radius: pillH * 1.07 * 0.499 }, friction: 0.35, frictionStatic: 0.7, restitution: 0.08,
+    // a fizikai test kicsit nagyobb a látható pillnél (7%, telefonon 5%): így a pillek nem érnek egymáshoz és a padlóhoz,
+    // levegősek maradnak
+    const b = M.Bodies.rectangle(x, y, pillW * pad, pillH * pad, {
+      chamfer: { radius: pillH * pad * 0.499 }, friction: mob ? 0.15 : 0.35, frictionStatic: mob ? 0.3 : 0.7, restitution: 0.08,
       frictionAir: 0.016, density: 0.0012,
     });
     M.Body.setAngle(b, (Math.random() - 0.5) * 2.4);

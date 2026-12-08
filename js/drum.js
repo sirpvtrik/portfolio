@@ -657,9 +657,10 @@ export function drumLayout(o) {
   const ofs = Math.min(128 * vw / 1440, vh * 0.17, (vw * (mob ? 0.9 : 0.92)) / maxW100 * 100);   // Figma: Nohemi Bold 128 / 1,15
   const olh = ofs * 1.15, oth = oLines.length * olh;
   const pMax = Math.max(0, sExit + vh + oth / 2);                               // a lap vége (lap-pixelben)
-  // a lap végén a szöveg a közép fölött áll; telefonon feljebb, közvetlenül a sarok-gombok alatt (~104 px-től), hogy a
-  // lehullott pilleknek maradjon hely a gomb alatt (Patrik: „a pillek eshetnek lejjebb, ne lógjon bele a GET IN TOUCH-ba”)
-  const ycText = mob ? Math.min(pMax - vh * 0.14, pMax - vh / 2 + 104 + oth / 2) : pMax - vh * 0.14;
+  // a lap végén a szöveg a közép fölött áll; telefonon feljebb, közvetlenül a sarok-gombok alatt (~98 px-től), hogy a
+  // lehullott pilleknek maradjon hely a gomb alatt (Patrik: „a pillek eshetnek lejjebb, ne lógjon bele a GET IN TOUCH-ba”,
+  // majd: „legyenek kicsit nagyobbak … de legyen hely nekik leesni”: ezért telefonon a gomb is közelebb van a szöveghez)
+  const ycText = mob ? Math.min(pMax - vh * 0.14, pMax - vh / 2 + 98 + oth / 2) : pMax - vh * 0.14;
   measure.font = `700 ${ofs}px ${FONT}`;
   const osp = measure.measureText(' ').width;
   oLines.forEach((line, li) => {
@@ -672,11 +673,12 @@ export function drumLayout(o) {
     });
   });
   const fb = mob ? 1 : Math.min(vw / 1440, vh / 1024);
-  const outro = { sExit, ycText, th: oth, btnYc: ycText + oth / 2 + (21 + 30) * fb, btnW: 210 * fb, btnH: 60 * fb, btnFs: 20 * fb };
+  const outro = { sExit, ycText, th: oth, btnYc: ycText + oth / 2 + ((mob ? 14 : 21) + 30) * fb, btnW: 210 * fb, btnH: 60 * fb, btnFs: 20 * fb };
   const floor = pMax + vh - 6;                                                  // a lap végén a padló a képernyő legalján (Patrik: ne lebegjenek)
-  // telefonon nagyobbak (a képernyő ~43%-a): a harmadánál kisebb pillen a felirat ~10, a kategória ~5 px lett, és pixelesnek
-  // hatott (Patrik: „telefonon nagyon pixeles a lent lévő pillek”)
-  const pillW = Math.min(PW / k, mob ? vw / 2.35 : 900 / 3.3);
+  // telefonon nagyobbak (legfeljebb a képernyő ~48%-a; a tényleges méretet a heap.js a gomb alatti helyhez szabja): a
+  // harmadánál kisebb pillen a felirat ~10, a kategória ~5 px lett, és pixelesnek hatott (Patrik: „telefonon nagyon
+  // pixeles a lent lévő pillek”, majd: „legyenek kicsit nagyobbak telefonon”)
+  const pillW = Math.min(PW / k, mob ? vw / 2.1 : 900 / 3.3);
   // Lap-térkép: a görgetés (s) → a lap helye (p). A rögzítéseknél a lap megáll, a görgetés ott mást mozgat; az átmenet lágy
   // (pZ hosszon a lap lelassul, közben a rögzített mozgás felgyorsul, és fordítva), nem törik meg a mozgás.
   focPaths();
@@ -687,7 +689,7 @@ export function drumLayout(o) {
   const pinH = (pn, s) => R(s - pn.sAt + pZ / 2) - R(s - pn.sAt - pn.len + pZ / 2);     // a rögzítésben megtett út (0 … len)
   const pageOf = s => { let p = s; for (const pn of pins) p -= pinH(pn, s); return p; };
   return { vw, vh, k, mob, f, A, Rc, Ax, Rx, Lx, items, pins, pZ, pinH, pageOf, sMax: pMax + acc, pMax, outro,
-    heap: { floor, width: vw, k, vh, vw, pillW, ceil: outro.btnYc + vh / 2 + outro.btnH / 2 } };   // ceil: a gomb alja (oldal-pixel, a lap tetejétől)
+    heap: { floor, width: vw, k, vh, vw, mob, pillW, ceil: outro.btnYc + vh / 2 + outro.btnH / 2 } };   // ceil: a gomb alja (oldal-pixel, a lap tetejétől)
 }
 
 /* ---------- Rajzolók ---------- */
