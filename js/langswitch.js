@@ -1,6 +1,6 @@
 // HU / EN váltó jobb alul (Patrik, Figma: Desktop – 20, node 279-391). Úgy működik, mint a lejátszó (js/player.js):
-// csukva egy 60 px-es üvegkör az aktív nyelvvel (fehér korong nélkül: Patrik, „addig ne legyen kijelölve, amíg rá nem
-// megyünk”); hoverre (érintésnél az első koppintásra) balra leválik egy második 60 px-es kör a másik nyelvvel, a kettő
+// csukva egy 57,6 px-es üvegkör az aktív nyelvvel (fehér korong nélkül: Patrik, „addig ne legyen kijelölve, amíg rá nem
+// megyünk”); hoverre (érintésnél az első koppintásra) balra leválik egy második ugyanekkora kör a másik nyelvvel, a kettő
 // homorú nyakkal összeolvad (a Figma „Összeolvasztva” formája: két kerek csepp, nem pill), és az aktív nyelvre fehér
 // korong kerül. A sorrend a Figma szerint EN | HU. Váltáskor a fehér korong folyadékként a keskeny nyakon át folyik
 // át a másik körbe (Patrik: a nyak kicsi, simán átcsúszni nem tud): a fehér alakzat is SDF (forrás-kör + vándorló
@@ -18,7 +18,9 @@ const lg = document.getElementById('lg');
 const tFront = document.getElementById('lgFront'), tOther = document.getElementById('lgOther');
 document.getElementById('lgKnob').remove();                 // a fehér korongot a shader rajzolja (folyadékként)
 const btn = { en: lg.querySelector('[data-l="en"]'), hu: lg.querySelector('[data-l="hu"]') };
-const D = 60, SEP = 75, RK = 25;                             // kör-átmérő, a két kör középpontjának távolsága nyitva, a fehér korong sugara
+// kör-átmérő, a két kör középpontjának távolsága nyitva, a fehér korong sugara. A Figmában 60 / 75 / 25 volt; 57,6-ra
+// kicsinyítve (KS), mint a többi sarokelem (Patrik: „egységesítsd a köröket egy méretre”)
+const D = 57.6, KS = D / 60, R0 = D / 2, SEP = 75 * KS, RK = 25 * KS;
 
 let target = 0, closeT = null;
 let sep = 0, sv = 0;          // a bal kör távolsága a sarokkörtől (0 = csukva)
@@ -107,13 +109,13 @@ white.frustumCulled = false; white.renderOrder = 5;
 scene.add(onLayer(white, LAYER_PL));
 
 // a két kör összeolvadása: közel egymáshoz kis lágyítás (különben a csukott kör felfúvódna), nyitva a Figma homorú nyaka
-// A lágyítás a távolságból: a nyak fél-magassága (yn) a csukott kör sugarától (30) egyenletesen, folytonosan szűkül a
-// Figma végső nyakáig (~14,6 px, k ≈ 41); a k ebből visszaszámolva (a polinomos smin a felezővonalon k/4-gyel tölt).
+// A lágyítás a távolságból: a nyak fél-magassága (yn) a csukott kör sugarától (R0) egyenletesen, folytonosan szűkül a
+// Figma végső nyakáig (~14,6 px, k ≈ 41; a 60 px-es körre, KS-szel arányosan); a k ebből visszaszámolva (a polinomos smin a felezővonalon k/4-gyel tölt).
 // Korábban a k nem illeszkedett a távolsághoz: közepes távolságnál a két kör találkozásánál éles gyűrődés lett,
 // ez szakadásnak látszott (Patrik: „meg is szakad a köztes rész”).
 const kOf = s => {
-  const x = Math.max(0, s), yn = 30 - 15.4 * Math.pow(x / SEP, 2);
-  return Math.max(0.5, 4 * (Math.sqrt(Math.max(0, yn) ** 2 + (x / 2) ** 2) - 30));
+  const x = Math.max(0, s), yn = R0 - 15.4 * KS * Math.pow(x / SEP, 2);
+  return Math.max(0.5, 4 * (Math.sqrt(Math.max(0, yn) ** 2 + (x / 2) ** 2) - R0));
 };
 const LIGHT = [242, 242, 242];
 
@@ -132,7 +134,7 @@ export function lgUpdate(dt) {
   const open = Math.min(1, sep / SEP);
   const w = D + sep;
   if (Math.abs(w - shownW) > 0.05) { lg.style.width = w.toFixed(2) + 'px'; shownW = w; }
-  const at = off => `translateX(${(w - D + 5 - off).toFixed(2)}px)`;   // off: a jobb széltől mért eltolás (0 = sarokkör)
+  const at = off => `translateX(${(w - D + (D / 2 - RK) - off).toFixed(2)}px)`;   // off: a jobb széltől mért eltolás (0 = sarokkör)
 
   // a fehér korong csak nyitva látszik (hoverre), csukva nincs kijelölés
   const kt = sst(0.35, 0.9, open);
@@ -171,19 +173,19 @@ export function lgUpdate(dt) {
 
   // a fehér folyadék
   const cy = Y + H / 2;
-  wu.uCR.value.set(R - 30 * sc, cy);
-  wu.uCL.value.set(R - (30 + sep) * sc, cy);
+  wu.uCR.value.set(R - R0 * sc, cy);
+  wu.uCL.value.set(R - (R0 + sep) * sc, cy);
   // a forrás a nyak felé húzódva ürül ki, a cél a nyak felől telik meg (a korong a nyak felőli belső falnál marad),
   // közben egy sugár köti össze őket, aminek az eleje a cél felé fut, a vége a forrásból húzódik utána: végig egy csepp
   const rA = RK * wR, rB = RK * wL;
-  wu.uCA.value.set(R - (30 + (RK - rA)) * sc, cy);
-  wu.uCB.value.set(R - (30 + sep - (RK - rB)) * sc, cy);
-  wu.uH.value.set(R - (30 + sep * sst(0.04, 0.6, fc)) * sc, cy);
-  wu.uT.value.set(R - (30 + sep * sst(0.4, 0.96, fc)) * sc, cy);
-  wu.uRG.value = 30 * sc; wu.uKG.value = kOf(sep) * sc;
+  wu.uCA.value.set(R - (R0 + (RK - rA)) * sc, cy);
+  wu.uCB.value.set(R - (R0 + sep - (RK - rB)) * sc, cy);
+  wu.uH.value.set(R - (R0 + sep * sst(0.04, 0.6, fc)) * sc, cy);
+  wu.uT.value.set(R - (R0 + sep * sst(0.4, 0.96, fc)) * sc, cy);
+  wu.uRG.value = R0 * sc; wu.uKG.value = kOf(sep) * sc;
   wu.uRA.value = rA * sc; wu.uRB.value = rB * sc;
-  wu.uRT.value = 13 * sc;                                                // nyugalomban a korongba olvad
-  wu.uKW.value = 9 * sc; wu.uIn.value = 5 * sc; wu.uPx.value = sc;
+  wu.uRT.value = 13 * KS * sc;                                                // nyugalomban a korongba olvad
+  wu.uKW.value = 9 * KS * sc; wu.uIn.value = 5 * KS * sc; wu.uPx.value = sc;
   wu.uBox.value.set(R - w * sc - 2, Y - 2, R + 2, Y + H + 2);
   wu.uA.value = alpha * knobA;
   white.visible = wu.uA.value > 0.003;

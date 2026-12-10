@@ -17,6 +17,10 @@ let lastVol = 0.8, closeT = null, nudgeT = -1, nudged = false;   // nudge: az el
    Csukás pontosan visszafelé: a teteje összehúzódik és lesüllyed, aztán a közepe összeolvad és leereszkedik, végül az alja lesz újra kör.
    A kirajzolt formák rugóval követik ezt (túllendülés, utórezgés) → folyékony hatás. */
 let plT = 0, plTarget = 0;
+// a formák a lejátszó saját egységeiben (236 széles, a sorok 64 magasak), a képernyőn 0,9-szeresen: így a csukott kör
+// 57,6 px, mint a többi sarokelem (szűrő, névjegy, Vissza, nyelvváltó; Patrik: „egységesítsd a köröket egy méretre”);
+// a tartalom (css) ugyanígy 0,9-szeres
+const SC = 0.9;
 const ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 const phase = (t, a, b) => ease(Math.min(1, Math.max(0, (t - a) / (b - a))));
 const L1 = (a, b, t) => a + (b - a) * t;
@@ -158,19 +162,19 @@ export function plUpdate(dt) {
   if (nudgeT >= 0) { nudgeT += dt; nd = Math.sin(nudgeT * 9) * Math.exp(-nudgeT * 3.2) * Math.min(1, nudgeT * 6); if (nudgeT > 1.6) nudgeT = -1; }
   const fwOpen = Math.max(52, Math.min(224, vol * 224 - 18 * nd));
   const fw = L1(52, fwOpen, g.a);
-  volFill.style.width = fw + 'px';
+  volFill.style.width = (fw * SC).toFixed(2) + 'px';
   volFill.classList.toggle('grip', fw > 100);           // a fogantyú csak akkor, ha elfér a hangszóró mellett
   // csukva csak akkor fehér a kör, ha szól a zene (Patrik); nyitva mindig látszik a sáv
   onAmt += ((playing && vol > 0 ? 1 : 0) - onAmt) * (1 - Math.exp(-8 * dt));
   const fo = Math.max(onAmt, sst(0, 0.3, g.a));
   volFill.style.opacity = fo.toFixed(3);
   spk.classList.toggle('dark', fo > 0.5);                // fehér körön sötét az ikon
-  spk.style.left = (6 + fw / 2 - 16) + 'px';             // a hangszóró mindig a fehér sáv / kör közepén
+  spk.style.left = ((6 + fw / 2) * SC - 16).toFixed(2) + 'px';   // a hangszóró mindig a fehér sáv / kör közepén
   const r = pl.getBoundingClientRect(), sc = bufSize.x / innerWidth;
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   g.list.forEach((q, i) => {
-    const X = (r.left + q[0]) * sc, W = q[2] * sc, Hh = q[3] * sc;
-    const Y = bufSize.y - (r.top + q[1]) * sc - Hh;
+    const X = (r.left + q[0] * SC) * sc, W = q[2] * SC * sc, Hh = q[3] * SC * sc;
+    const Y = bufSize.y - (r.top + q[1] * SC) * sc - Hh;
     plRects[i].set(X, Y, W, Hh);
     if (W > 0.5 && Hh > 0.5) { x0 = Math.min(x0, X); y0 = Math.min(y0, Y); x1 = Math.max(x1, X + W); y1 = Math.max(y1, Y + Hh); }
   });
