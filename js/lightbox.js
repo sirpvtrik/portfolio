@@ -412,7 +412,7 @@ overlay.render = held => {
     const rr = o.it.radius && o.it.w ? o.it.radius / o.it.w * w : 0;   // a sarokív a kép szélességével arányos
     imgM.uniforms.uRR.value.set(w * pr, h * pr, rr * pr);
     imgM.uniforms.uUV.value.fromArray(cropOf(w, h, clamp(x, 0, 1)));
-    dbg = { x, w, h, uv: imgM.uniforms.uUV.value.toArray(), src: srcKind, asp: srcAsp, zs, zx, zy };
+    dbg = { x, w, h, uv: imgM.uniforms.uUV.value.toArray(), src: srcKind, file: o && o.it.src, asp: srcAsp, zs, zx, zy };
     renderer.render(scn, cam);
   }
   // 5) a neve alatta, balra igazítva (telefonon középen)

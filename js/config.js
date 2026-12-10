@@ -8,7 +8,7 @@ export const PROJECTS = [
   { id: 'P01', name: 'Water',           cat: 'Font',  meta: '', image: 'assets/projects/water/cover.webp', focus: [0.52, 0.5],
     palette: [[0.74, 0.76, 0.79], [0.56, 0.58, 0.61], [0.42, 0.43, 0.46]],   // szürkés alufólia (Patrik)
     detail: {   // a szövegek vázlatok (a Behance-képaláírásból és a régi teszt-szövegből), Patrik még nem hagyta jóvá őket
-      label: { hu: 'Betűtípus · Fotó', en: 'Typeface · Photo' },
+      label: { hu: 'Betűtípus', en: 'Typeface' },
       intro: { hu: 'Víz témájú betűk alufóliából. Minden betűt külön, felülről fotóztam, utána digitalizáltam, és egységes méretre igazítottam.',
                en: 'Water-themed letters made of aluminium foil. I photographed each letter individually from above, then digitized them and adjusted them to a consistent size.' },
       text: '',

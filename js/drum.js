@@ -1149,7 +1149,7 @@ float cmpM(vec2 uv) {
 // így tiszta, folyékony szél lesz, ami gyógyuláskor a vékony részeinél zárul be előbb)
 float cmpSel(vec2 p) {
   if (uCm.x < 0.5) return clamp(cmpD(p.y) - p.x + 0.5, 0.0, 1.0);
-  return smoothstep(0.44, 0.56, cmpM(p / uSz));
+  return smoothstep(0.47, 0.53, cmpM(p / uSz));
 }
 // uv: a kép tartalmában (a parallaxissal eltolva), p: a keretben (px): a választóvonal a kerethez tartozik
 vec3 cmpCol(vec2 uv, vec2 p) { return mix(texture2D(uMapB, uv).rgb, texture2D(map, uv).rgb, cmpSel(p)); }
@@ -1263,24 +1263,31 @@ function cmpFrame(o, over, tx, ty, dt, near) {
   const now = performance.now();
   let dirty = false;
   if (pt) {
-    const X = pt.x * MW, Y = (1 - pt.y) * MH, Rb = MH * 0.16;
+    // a foltok kúp alakúak, és a maszk a maximumukat tartja ('lighten'), nem adódnak össze: így a nyom keresztmetszete
+    // végig kúp, és a lineáris gyógyulás a széleitől befelé vékonyítja (a vége visszahúzódik, mint egy csepp); összeadva
+    // a közepe telítődött, és a nagy, lapos folt egyszerre halványult el
+    const X = pt.x * MW, Y = (1 - pt.y) * MH, Rb = MH * 0.27;   // a nyom ~0,27 képmagasság széles
     const stamp = (x, y) => {
       const gr = mg.createRadialGradient(x, y, 0, x, y, Rb);
-      gr.addColorStop(0, 'rgba(255,255,255,0.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      gr.addColorStop(0, '#fff'); gr.addColorStop(1, '#000');
       mg.fillStyle = gr; mg.fillRect(x - Rb, y - Rb, 2 * Rb, 2 * Rb);
     };
-    mg.globalCompositeOperation = 'source-over';
+    mg.globalCompositeOperation = 'lighten';
     if (c.last) {
-      const L = Math.hypot(X - c.last.x, Y - c.last.y), n = Math.floor(L / (Rb * 0.25));
+      // sűrűn (a folt sugarának 8%-ánként, legfeljebb 90 egy kockában): ritkábban a nyom gerince a foltok között
+      // behorpadt, és a gyógyulás végén gyöngysorrá esett szét
+      const L = Math.hypot(X - c.last.x, Y - c.last.y), n = Math.min(90, Math.floor(L / (Rb * 0.08)));
       for (let i = 1; i <= n; i++) stamp(lerp(c.last.x, X, i / n), lerp(c.last.y, Y, i / n));
       if (n) { c.last = { x: X, y: Y }; c.lastT = now; dirty = true; }
       else if (now - c.lastT > 60) { stamp(X, Y); c.lastT = now; dirty = true; }   // álló kurzornál is (ritkábban)
     } else { stamp(X, Y); c.last = { x: X, y: Y }; c.lastT = now; dirty = true; }
-    if (dirty) c.heat = 1 / 0.5 + 0.3;
+    mg.globalCompositeOperation = 'source-over';
+    if (dirty) c.heat = 1 / 0.32 + 0.3;
   } else c.last = null;
   if (c.heat > 0) {
-    // gyógyulás: lineárisan, ~0,5 / s (a 'difference' kivonja; az arányos halványítás 8 biten megrekedt volna)
-    c.heat -= dt; c.acc += dt * 0.5 * 255;
+    // gyógyulás: lineárisan, 0,32 / s (a 'difference' kivonja; az arányos halványítás 8 biten megrekedt volna): a nyom
+    // közepe ~1,6 s múlva zárul be
+    c.heat -= dt; c.acc += dt * 0.32 * 255;
     const a = Math.floor(c.acc);
     if (a >= 1) { c.acc -= a; mg.globalCompositeOperation = 'difference'; mg.fillStyle = `rgb(${a},${a},${a})`; mg.fillRect(0, 0, MW, MH); mg.globalCompositeOperation = 'source-over'; dirty = true; }
     if (c.heat <= 0) { mg.fillStyle = '#000'; mg.fillRect(0, 0, MW, MH); c.acc = 0; dirty = true; }
