@@ -21,6 +21,15 @@ export const PROJECTS = [
           labels: [{ hu: 'Rendszerezett', en: 'Arranged' }, { hu: 'Eredeti fotók', en: 'Original photos' }] },
         // az ábécé betűnként (Patrik GIF-je, 26 kocka × 0,15 s, ismétlődő MP4-ként; a poszter az első kockája, az A)
         { src: 'assets/projects/water/abc-a.webp', video: 'assets/projects/water/abc.mp4', loop: true, aspect: 1920 / 1080 },
+        // két betű közelről (Patrik: „elsőnek a W, aztán az E”)
+        { src: 'assets/projects/water/w.webp', aspect: 2000 / 1339 },
+        { src: 'assets/projects/water/e.webp', aspect: 2000 / 1339 },
+        // a három plakát egy sorban, egymást bevárva (Patrik: a WATER-es, a fehér, majd az Arzenálos; drum.js: wait)
+        { wait: [
+          { src: 'assets/projects/water/plakat-water.webp', aspect: 1500 / 2000 },
+          { src: 'assets/projects/water/plakat-heartbeat.webp', aspect: 1296 / 1728 },
+          { src: 'assets/projects/water/plakat-arzenal.webp', aspect: 1296 / 1728 },
+        ] },
       ],
       gallery: [],
     } },
