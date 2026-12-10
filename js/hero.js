@@ -150,6 +150,10 @@ const heroFS = /* glsl */`
     // a régi, deriváltból adódó mip-szint utánzata: a lámpa felé haladó mintapontok a pont elmozdulásának (dl − t) / dl
     // részével mozdulnak (a lámpa körül fordul a sugár), így messze a logótól élesebb a maszk, közel hozzá lágyabb
     float lod = 2.0 + log2(max(1e-3, (dl - 0.5 * (t0 + t1)) / dl * uLogoK));
+    // a maszk legalább annyira elmosott, amekkora két mintapont távolsága: retinán (2× puffer) a 48 minta ~8 pufferpixelenként
+    // esett, a 2-es szint csak 4-et mosott el, és a nyalábban a logó körvonalának egymásba rajzolt másolatai (téglalap-
+    // mintázat) látszottak (Patrik képernyőképe, fekvő telefon). Gépen (1×) ez ugyanaz, mint eddig
+    lod = max(lod, log2(max(1.0, (t1 - t0) / n * uLogoK)));
     #else
     float lod = 2.0;
     #endif
@@ -290,6 +294,9 @@ if (I) {
 
 // a fény célpontja (CSS-pixel): söprés a nagy szövegen, utána a kurzor, nyugalomban a nagy szöveg közepe
 let idle = false, idleAng = 0, dtNow = 0, grow = 0;
+// hibakereséshez (böngészős teszt): a fény iránya rögzítve, teljesen kinőve
+let dbgAng = null;
+export function heroDebugAim(a) { dbgAng = a; }
 let holding = false, hold = 0, lastReal = 0;                     // HOLD TO START: nyomva tartás (0 → 1 = HOLD_S)
 // 1,6 s (Patrik: a tesztelők egy része nem értette, hogy nyomva kell tartani; a korábbi 2,5 s sok volt)
 const HOLD_S = 1.6;
@@ -334,6 +341,7 @@ export function updateHero(dt) {
     if (outT > 1.4) state = 'off';
   } else if (state === 'off') { tgtOn = 0; tgtA = 0; }
   // szög: lágyan követ (a legrövidebb úton)
+  if (dbgAng != null) { angT = ang = dbgAng; grow = 1; }
   let da = angT - ang; da -= Math.round(da / (2 * Math.PI)) * 2 * Math.PI;
   ang += da * (1 - Math.exp(-(state === 'out' ? 5 : sweep ? 9 : 4.5) * dt));
   // felkapcsolás: lassan, ~2,5 s alatt nő ki a fény a logóból (Patrik: „szépen lassan megnő, nem hirtelen”): az erőssége és
