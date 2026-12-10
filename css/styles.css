@@ -38,6 +38,10 @@ img, svg, a { -webkit-user-drag: none; -webkit-touch-callout: none; }
   padding-left: max(26px, env(safe-area-inset-left, 0px));                                                     /* így a teljes képernyős projekt-test 50 px-es íve */
   padding-right: max(26px, env(safe-area-inset-right, 0px));                                                   /* (10 px-en belül) mindenhol 16 px-re veszi körbe őket */
   font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+  /* a hero alatt (és a becsúszás elején) a sarokelemek a képen kívül várnak (js/uislide.js): a jobb oldaliak kilógtak, és
+     Androidon (Chrome) ettől a layout viewport kiszélesedett (390 → 509 px), a hero logója jobbra csúszott. A clip nem görgethető
+     (a hidden fókuszáláskor elgördíthetné), és nem képez réteget, így a difference keverés megmarad */
+  overflow: hidden; overflow: clip;
 }
 .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
 .dim { color: var(--dim); }
@@ -319,6 +323,9 @@ img, svg, a { -webkit-user-drag: none; -webkit-touch-callout: none; }
    a világos képek fölött sötétszürke lett, átsejlett rajta a megtört kép, és úgy hatott, mintha az üveg mögött lenne) */
 .project-open .logo-top { mix-blend-mode: normal; }
 /* a logó finom árnyéka csak a projekt-oldalon (js/logo.js; CSS-szűrő helyett, mert azt a Safari pixelesen rajzolja) */
+/* a kinyitott névjegy elől elhalványul (keskeny képernyőn a névpill a logó alá nyúlna; contact.js logoClear) */
+.logo-top.ct-fade { transition: opacity .25s ease; }
+.logo-top.ct-hide { opacity: 0 !important; pointer-events: none; }
 .logo-top .lg-sh { display: none; }
 .project-open .logo-top .lg-sh { display: inline; }
 

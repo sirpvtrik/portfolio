@@ -60,7 +60,9 @@ ct.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') { clea
 ct.addEventListener('focusin', () => setOpen(true));
 ct.addEventListener('focusout', e => { if (!ct.contains(e.relatedTarget)) setOpen(false); });
 document.addEventListener('pointerdown', e => { if (ct.classList.contains('open') && !ct.contains(e.target)) setOpen(false); });
-av.addEventListener('click', () => setOpen(!ct.classList.contains('open') || target === 0));   // érintésnél a koppintás nyit
+// érintésnél a koppintás nyit / csuk. A nyitottságot a nyitás haladásából nézzük (mint a szűrőnél): Androidon (Chrome) a
+// koppintás előbb fókuszt ad a gombnak (focusin → nyit), és a rá következő kattintás a régi feltétellel rögtön be is csukta
+av.addEventListener('click', () => setOpen(!(target === 1 && t > 0.6)));
 
 // az üvegét rajzoló teljes képernyős réteg (a lejátszó shadere, saját alakzatokkal)
 const rects = [0, 1, 2, 3, 4, 5, 6].map(() => new THREE.Vector4());
@@ -112,4 +114,25 @@ export function ctUpdate(dt) {
   cu.uScale.value = sc;
   cu.uAlpha.value = uiIn();                                              // belépéskor a felülettel együtt jelenik meg
   cu.uRimGlow.value = t; cu.uClear.value = 1 - 0.32 * t;               // nyitva: derengő perem, enyhe sötétítés (mint a lejátszón)
+  logoClear(r);
+}
+
+// keskeny képernyőn (telefonon) a kinyitott névpill a fejléc logója alá nyúlna, és a logó rálógna a névre (Patrik
+// képernyőképe): ilyenkor a logó elhalványul. Nyitáskor rögtön (a végső forma alapján), csukáskor csak akkor jön vissza,
+// amikor a forma már nem ér a közelébe.
+const logoTop = document.getElementById('logoTop');
+let logoHid = false, logoFadeT = null;
+const finL = Math.min(...FIN.filter(q => q[2] > 0.5 && q[3] > 0.5).map(q => q[0]));   // a nyitott forma bal széle a dobozhoz mérve
+function logoClear(r) {
+  if (!logoTop || (target === 0 && !logoHid)) return;
+  const lr = logoTop.getBoundingClientRect(), GAP = 12;
+  const curL = Math.min(...cur.filter(q => q[2] > 0.5 && q[3] > 0.5).map(q => q[0]));
+  const hit = L => r.left + L < lr.right + GAP && lr.left - GAP < r.right;
+  const hid = target === 1 ? hit(finL) : hit(curL);
+  if (hid === logoHid) return;
+  logoHid = hid;
+  clearTimeout(logoFadeT);
+  logoTop.classList.add('ct-fade');                                   // az átmenet csak ilyenkor (a betöltő váltásait ne lassítsa)
+  logoTop.classList.toggle('ct-hide', hid);
+  if (!hid) logoFadeT = setTimeout(() => logoTop.classList.remove('ct-fade'), 400);
 }

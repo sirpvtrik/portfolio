@@ -102,7 +102,7 @@ const HU = {
   uTex: { value: tex }, uRes: { value: new THREE.Vector2(1, 1) }, uLamp: { value: new THREE.Vector2() }, uLogo: { value: new THREE.Vector2() },
   uOn: { value: 0 }, uA: { value: 0 }, uLift: { value: 0 }, uS: { value: 1 }, uReach: { value: 600 },
   uGlass: { value: 0 }, uCut: { value: 1e5 }, uLogoR: { value: 100 }, uBoxC: { value: new THREE.Vector2() }, uMaskC: { value: new THREE.Vector2() }, uLogoK: { value: 1 },
-  uTx: { value: 0 },
+  uTx: { value: 0 }, uHalo: { value: 0 }, uHaloR: { value: 20 },
 };
 // a mip-szintet kézzel adjuk meg (texture2DLodEXT), nem a szomszéd képpontokból számolt deriváltból: a sugarak a lámpából
 // húzott érintőkön és a logó körüli körön kívül korán kilépnek, és ahol egy 2 × 2-es képpont-csoport egyik fele kilépett,
@@ -121,6 +121,7 @@ const heroFS = /* glsl */`
   uniform float uLogoR;          // a logó köré írt kör sugara (puffer-pixel): csak ezen belül van mit összegyűjteni
   uniform float uCut;            // HOLD TO START: a nyaláb vége ennyire ér a logótól (puffer-pixel); nyomva tartva visszahúzódik
   uniform float uTx;             // log2(maszk-texel / puffer-pixel): a mip-szint kézi számításához
+  uniform float uHalo, uHaloR;   // a logó fényudvarának erőssége és sugara (puffer-pixel)
   #ifdef LOD_OK
   // b: mip-szint a puffer-pixelhez mérve (ugyanaz, mint a régi bias 1:1-es leképezésnél)
   vec4 S(vec2 p, float b) { return texture2DLodEXT(uTex, p / uRes, max(0.0, b + uTx)); }
@@ -161,6 +162,23 @@ const heroFS = /* glsl */`
     float L = length(p - uLogo);
     return s * 6.5 / (1.0 + pow(L / uReach, 1.6)) * uOn * (1.0 - smoothstep(uCut * 0.55, uCut, L));
   }
+  // a logó „felkapcsol”: halvány fényudvar a formája körül (az elmosott logó-maszk). Korábban CSS drop-shadow szűrő volt a
+  // logó dobozán, de a Safari a szűrős (külön rétegű) elemet a doboza méretére vágta: a logó körül téglalap látszott, benne
+  // halvány fénnyel, kívül feketén (Patrik képernyőképe, HOLD TO START közben)
+  float halo(vec2 p) {
+    vec2 w = p - uBoxC;
+    float lim = uLogoR + 3.0 * uHaloR;
+    if (uHalo < 0.002 || dot(w, w) > lim * lim) return 0.0;
+    vec2 m = uMaskC + w * uLogoK;                                    // a maszkon (a logó mostani helyére és méretére igazítva)
+    float r = uHaloR * uLogoK;
+    float lod = log2(max(1.0, r * 0.6));
+    float s = G(m, lod) * 0.25;
+    for (int i = 0; i < 8; i++) {
+      float an = float(i) * 0.7853982;
+      s += G(m + vec2(cos(an), sin(an)) * r, lod) * 0.09375;       // 8 × 0,09375 = 0,75
+    }
+    return s * uHalo;
+  }
   void main() {
     vec2 p = gl_FragCoord.xy;
     vec2 q = p - vec2(0.0, uLift);                                   // a szöveg (kilépéskor felfelé úszik)
@@ -199,7 +217,7 @@ const heroFS = /* glsl */`
       wt = max(wt, hb * (1.0 - exp(-ra * 8.0)));
       air *= 1.0 - hb;
     }
-    vec3 col = air + txt * uA;
+    vec3 col = air + halo(p) * tint + txt * uA;
     col = 1.0 - exp(-col * 1.15);                                   // lágy telítődés
     col = mix(col, vec3(1.0), wt * uA);                             // a fehér betű a telítődés után: nem szürkül
     gl_FragColor = vec4(col, 1.0);
@@ -340,9 +358,6 @@ export function updateHero(dt) {
   lift = damp(lift, state === 'out' || state === 'off' ? 70 : 0, 3, dt);
   away = damp(away, awayT, awayT > away ? 2.4 : 3, dt);
   setAway(Math.min(1, away));
-  // a logó „felkapcsol”: halvány fényudvar körülötte, amíg ég a lámpa
-  const box = document.getElementById('introLogo');
-  if (box) box.style.filter = on > 0.02 ? `drop-shadow(0 0 ${(14 * on).toFixed(1)}px rgba(255,255,255,${(0.55 * on).toFixed(3)}))` : '';
   const vis = alpha > 0.002 || on > 0.002;
   mesh.visible = vis;
   if (!vis) return;
@@ -366,4 +381,8 @@ export function updateHero(dt) {
   HU.uLogoR.value = 0.6 * L.w * sc;
   HU.uTx.value = Math.log2(Math.max(1, cv.width) / Math.max(1, bufSize.x));                              // a logó (343 × 164) fél átlója ~0,55 szélesség
   HU.uGlass.value = glassText ? 1 : 0;
+  // a logó fényudvara, amíg ég a lámpa (a shaderben, a logó formája körül; lásd halo()): a HOLD TO START végén a nyalábbal
+  // együtt halványul
+  HU.uHalo.value = 0.5 * HU.uOn.value;
+  HU.uHaloR.value = 10 * sc;
 }
