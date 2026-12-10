@@ -62,10 +62,14 @@ html, body { height: 100%; background: var(--bg); color: var(--fg); overflow: hi
 .flt-i input:checked + i::after { opacity: 1; }
 .flt-i input:focus-visible + i { outline: 1px solid #f2f2f2; outline-offset: 3px; }
 .top-right { display: flex; align-items: flex-start; gap: 14px; position: relative; text-align: right; }
-/* a fejléc logója pixelre igazítva (Patrik: „olyan, mintha pixeles lenne”): a viewBox (-4 -4 343 164) 4 egységes
-   margója miatt a logó teteje korábban fél pixelre esett, és elmosódott szürke sávként rajzolódott. Most 0,17153 px /
-   egység: a teteje pontosan 24 px-en, a szárak alja 16 px-rel lejjebb, egész pixelen van. */
-.logo-top { position: fixed; z-index: 2; pointer-events: none; mix-blend-mode: difference; top: calc(23.314px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%); width: 58.83px; height: auto; fill: var(--fg); overflow: visible; }
+/* a fejléc logója pixelre igazítva (Patrik: „olyan, mintha pixeles lenne”, „nekem továbbra is pixeles”): a böngésző a
+   logó dobozát egész (eszköz)pixelre igazítja, és a rajzot a már igazított dobozhoz méri. Korábban a doboz tört méretű és
+   helyű volt (58,83 px széles, 23,314 px-en, a viewBox 4 egységes margójával), így a logó teteje és a szárak alja nem
+   24 / 40 px-re, hanem pixelek közé esett, és szürke, elmosott sávként rajzolódott (mérve: Chromiumban a felső sor 44%-os).
+   Most a doboz egész pixeles (60 × 30), és a logó teteje a doboz teteje (viewBox a js/logo.js-ben, 0,17153 px / egység,
+   a szélesség szerint méretezve, xMidYMin): a teteje pontosan 24 px-en, a szárak alja 40 px-en van 1×, 1,25×, 1,5× és
+   2× kijelzőn is. A betöltő logója a rajzhoz igazodik, nem a dobozhoz (intro.js `headBox`). */
+.logo-top { position: fixed; z-index: 2; pointer-events: none; mix-blend-mode: difference; top: calc(24px + env(safe-area-inset-top, 0px)); left: calc(50% - 30px); width: 60px; height: 30px; fill: var(--fg); overflow: visible; }
 
 .bottom { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 16px; }
 /* a kiválasztott pill nevét a pill maga mutatja: a .caption csak képernyőolvasónak szól (sr-only) */

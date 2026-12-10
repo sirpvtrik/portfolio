@@ -4,7 +4,11 @@
 import { LOGO_PATHS } from './config.js';
 
 const logoSvg = document.getElementById('logoTop');
-logoSvg.setAttribute('viewBox', '-4 -4 343 164');
+// a doboz egész pixeles (60 × 30, css/styles.css), a rajz 0,17153 px / egység (a szárak 16 px magasak), a teteje a doboz
+// teteje: így a logó felső éle és a szárak alja pontosan pixelhatárra esik (Patrik: „nekem továbbra is pixeles”)
+export const LOGO_S = 16 / 93.28, LOGO_BOX_W = 60, LOGO_BOX_H = 30;
+logoSvg.setAttribute('viewBox', [-(LOGO_BOX_W / LOGO_S - 335.11) / 2, 0, LOGO_BOX_W / LOGO_S, 28 / LOGO_S].map(v => v.toFixed(4)).join(' '));
+logoSvg.setAttribute('preserveAspectRatio', 'xMidYMin meet');   // a szélesség szabja a méretet (a magasságban van tartalék)
 // Nyugalomban (nincs zene / némítva) a sima útvonalakat rajzoljuk (lgPlain), vágómaszk nélkül: a szárak mozgatásához
 // a logó vágómaszkokból van összerakva, és ezek határán (a fix felső rész és a szárak találkozásánál) vékony varrat-csík
 // látszott a logó tetején (Patrik: „pixelesnek látom, pedig svg-ből áll”). A vágott változat (lgAnim) csak akkor

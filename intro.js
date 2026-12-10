@@ -80,8 +80,14 @@
     const ui = [document.querySelector('.ui .row'), document.querySelector('.ui .bottom')].filter(Boolean);
     const from = box.getBoundingClientRect();                        // a doboz természetes helye (még nincs rajta transzformáció)
     const heroT = 'translate(0px, 0px) scale(1)';
+    // a fejléc logójának rajza a betöltő viewBoxában (-4 -4 343 164) mérve: a fejléc dobozának viewBoxa más (pixelre
+    // igazított, css/styles.css, js/logo.js), ezért nem a dobozhoz, hanem a benne lévő rajzhoz igazodunk
+    const headBox = () => {
+      const r = logoTop.getBoundingClientRect(), vb = logoTop.viewBox.baseVal, s = r.width / vb.width;
+      return { left: r.left + (-4 - vb.x) * s, top: r.top + (-4 - vb.y) * s, width: 343 * s };
+    };
     const headT = () => {                                            // a fejléc logójának helye (FLIP)
-      const to = logoTop.getBoundingClientRect(), k = to.width / from.width;
+      const to = headBox(), k = to.width / from.width;
       return 'translate(' + (to.left - from.left) + 'px, ' + (to.top - from.top) + 'px) scale(' + k + ')';
     };
     const curT = () => getComputedStyle(box).transform;
@@ -142,7 +148,7 @@
     // a logó belső kicsinyítése (a két SVG, a közepére igazítva; a doboz transzformációját a WAAPI-animációk fogják)
     let hs = 1;
     const setHs = v => { hs = v; box.style.setProperty('--hs', v.toFixed(4)); };
-    const kHead = () => logoTop.getBoundingClientRect().width / from.width;
+    const kHead = () => headBox().width / from.width;
     // HOLD TO START: nyomva tartás közben a töltéssel együtt kicsinyedik a fejléc méretére (Patrik: „lenyomás közben már
     // mehetne össze a mérete”), elengedve a töltéssel visszanő; betelve már csak felcsúszik (js/hero.js hívja)
     state.heroScale = p => { if (!state.heroOn || reduced) return; const e = 1 - Math.pow(1 - Math.min(1, Math.max(0, p)), 1.5); setHs(1 + (kHead() - 1) * e); };
