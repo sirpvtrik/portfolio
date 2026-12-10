@@ -58,12 +58,26 @@
   // kitöltés: a viewBox peremét levonva a határvonal pontosan az alsó csúcsnál indul és a logó tetején ér véget
   const VB_Y = -4, VB_H = 164, TOP = 0, BOTTOM = 155.11;
   const pct = y => ((y - VB_Y) / VB_H * 100).toFixed(3) + '%';
-  fill.animate(
+  const fillAnim = fill.animate(
     [{ clipPath: 'inset(' + pct(BOTTOM) + ' 0 0 0)' }, { clipPath: 'inset(' + pct(TOP) + ' 0 0 0)' }],
     { duration: LOADER.fill, delay: t2, easing: LOADER.fillEase, fill: 'forwards' });
 
-  // a körvonal végétől számolva: kitöltés + kitartás
-  const loaderDone = lineAnim.finished.then(() => new Promise(r => setTimeout(r, total - t2)));
+  // Optimalizálás (Patrik: „akár egy picit hosszabb töltés az elején, de az is úgy töltsön, hogy ne akadjon”): a 3D
+  // jelenet felépítése és a shaderek fordítása tizedmásodpercekig foglalja a fő szálat. Eddig ez a vonal kirajzolódása
+  // alatt történt, és megakasztotta; most a kitöltés végéig vár (gate: js/gate.js), a kész logó kitartása alatt fut le
+  // (js/warmup.js), és a betöltő csak akkor ér véget, ha kész (setReady), de legalább a megszokott idő után; ha valami
+  // elakad, legfeljebb 10 mp-et vár.
+  let openGate, setReady;
+  state.gate = new Promise(r => { openGate = r; });
+  const ready = new Promise(r => { setReady = r; });
+  state.setReady = () => setReady();
+  // a kitöltés utolsó képkockája még kirajzolódjon, utána indulhat a munka
+  const go = () => requestAnimationFrame(() => setTimeout(openGate, 0));
+  fillAnim.finished.then(go, go);
+
+  // a körvonal végétől számolva: kitöltés + kitartás, és az előmelegítés vége
+  const loaderDone = lineAnim.finished.then(() => new Promise(r => setTimeout(r, total - t2)))
+    .then(() => Promise.race([ready, new Promise(r => setTimeout(r, 10000))]));
 
   // Hero (Patrik, Figma: Desktop – 22, node 296-12): a betöltő után a logó középen marad (kicsinyítve), mint egy lámpa,
   // és fényt vet a „DARKNESS IS MY BRIGHTNESS” szövegre (js/hero.js). A pillek és a hullámok csak a hero elhagyásakor

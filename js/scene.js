@@ -1,4 +1,5 @@
 // Renderer, kamera, render target, rétegek és a render loop
+import './gate.js';                                  // a betöltő kitöltéséig vár (lásd ott): a többi modul is, ami erre épül
 import { VIEW_N, PW, SP } from './config.js';
 import { fullscreenVS, blitFS } from './shaders/fullscreen.js';
 
@@ -26,6 +27,9 @@ if (THREE.FramebufferTexture) {
   curSnap.tex = new THREE.FramebufferTexture(curSnap.size, curSnap.size, THREE.RGBAFormat);
   curSnap.tex.minFilter = curSnap.tex.magFilter = THREE.LinearFilter;
 }
+// előmelegítés (js/warmup.js): a ritkán megjelenő részek (projekt-oldal, nagyítás) anyagainak mintapéldányai; a betöltő
+// alatt ezek programjai is lefordulnak, és mivel sosem dobódnak el, a programjuk sem törlődik
+export const warmExtra = [];
 export const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
 export const scene = new THREE.Scene();
 export const onLayer = (obj, l) => { obj.layers.set(l); return obj; };
@@ -177,13 +181,17 @@ function adaptResolution() {
   const pr = renderer.getPixelRatio();
   if (avg > 24 && pr > 1) { renderer.setPixelRatio(Math.max(1, pr - 0.25)); resize(); fpsHold = 45; }
 }
+// A betöltő alatt nem rajzolunk (a vászon úgyis fekete): az első rajzolás a shaderek fordításával együtt az előmelegítés
+// része (js/warmup.js), az kapcsolja be (goLive). Így a betöltő alatt a GPU sem dolgozik feleslegesen.
+let live = !(window.MPIntro && window.MPIntro.gate);
+export const goLive = () => { live = true; };
 export function startLoop(update) {
   function frame() {
     const dt = Math.min(clock.getDelta(), 0.05);
     applyHold();
     adaptResolution();
     update(dt);
-    render();
+    if (live) render();
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

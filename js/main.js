@@ -17,11 +17,19 @@ import { updateHero } from './hero.js';
 import './perf.js';                                  // ?perf: teljesítmény-mérő (FPS, felbontás, szóló videók)
 import { PROJECTS, START, DETAIL_TEST } from './config.js';
 import { prefetchAll } from './preload.js';
+import { warmUp } from './warmup.js';               // shaderek, textúrák előre (a betöltő álló szakaszában)
+import { preloadHeap } from './heap.js';
 
 // előtöltés (Patrik: „törekedjünk arra, hogy mindig jól be legyenek töltve a képek”): az oldal betöltése után ~6 mp-cel,
 // tétlen időben, egyenként minden projekt képe (előbb a középen álló projekté)
 const det = p => (p.detail ? Object.assign({}, DETAIL_TEST, p.detail) : DETAIL_TEST);
-addEventListener('load', () => setTimeout(() => prefetchAll([det(PROJECTS[START]), ...PROJECTS.map(det)]), 6000));
+// (a modulok a betöltő végén futnak le, js/gate.js: addigra a load esemény már lefuthatott)
+// a halom fizikája (Matter.js) is tétlen időben töltődik be: előtte az első projektnyitáskor, a nyitás közben futott le
+const prefetchLater = () => setTimeout(() => {
+  prefetchAll([det(PROJECTS[START]), ...PROJECTS.map(det)]);
+  (window.requestIdleCallback || (f => setTimeout(f, 300)))(() => preloadHeap());
+}, 6000);
+if (document.readyState === 'complete') prefetchLater(); else addEventListener('load', prefetchLater);
 
 startLoop(dt => {
   updatePills(dt);           // hover, görgetés, pillek
@@ -40,3 +48,6 @@ startLoop(dt => {
   updateProject(dt);         // projekt-aloldal: domború sorok, galéria
   updateHero(dt);            // hero: a logó fénye a szövegen (a betöltő után, a pillek előtt)
 });
+
+// előmelegítés: a shaderek és a textúrák még a betöltő alatt; a betöltő csak ezután ér véget (intro.js)
+warmUp().catch(e => console.warn('warmup', e)).finally(() => { const I = window.MPIntro; if (I && I.setReady) I.setReady(); });
