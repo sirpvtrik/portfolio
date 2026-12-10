@@ -302,6 +302,18 @@ img, svg, a { -webkit-user-drag: none; -webkit-touch-callout: none; }
 /* a galéria nagyítása (js/lightbox.js): a sarkok felülete elhalványul, csak a nagy kép és az elmosott háttér marad */
 .lb-open .ui .row, .lb-open .ui .bottom, .lb-open .logo-top, .lb-open .back, .lb-open .touch { opacity: 0 !important; visibility: hidden; pointer-events: none; transition: opacity .3s ease, visibility 0s linear .3s; }
 .lb-out .ui .row, .lb-out .ui .bottom, .lb-out .logo-top, .lb-out .back, .lb-out .touch { transition: opacity .35s ease .05s; }
+/* nagyítás: „fordítsd el a telefont” súgó alul, középen (js/lightbox.js; csak álló telefonon, ha fekve érezhetően nagyobb a kép);
+   az ikon kétszer finoman elfordul, mint a telefon */
+.lb-rot { position: fixed; z-index: 4; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; white-space: nowrap; pointer-events: none;
+  font: 400 13px/1 'Nohemi', Archivo, 'Helvetica Neue', Arial, sans-serif; color: rgba(255, 255, 255, .72);
+  opacity: 0; transition: opacity .3s ease; }
+.lb-rot.on { opacity: 1; transition: opacity .45s ease .3s; }
+.lb-rot span { padding-top: 2px; }
+.lb-rot svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.lb-rot.on svg { animation: lbRot 2.6s cubic-bezier(.45, 0, .2, 1) .6s 2 both; }
+@keyframes lbRot { 0%, 12% { transform: rotate(0); } 45%, 75% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
+@media (prefers-reduced-motion: reduce) { .lb-rot.on svg { animation: none; } }
 .logo-top { pointer-events: auto; cursor: none; }
 /* a projekt-oldalon a logó legfelső elem: sima fehér, keverés nélkül, finom sötét árnyékkal (Patrik: a „difference” miatt
    a világos képek fölött sötétszürke lett, átsejlett rajta a megtört kép, és úgy hatott, mintha az üveg mögött lenne) */

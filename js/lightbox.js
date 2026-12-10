@@ -7,6 +7,7 @@
 // elmosás készül negyed felbontáson, ezt rajzoljuk a képernyőre, rá a nagy képet (scene.js: overlay.render).
 import { renderer, overlay, warmExtra } from './scene.js';
 import { ownBitmap } from './preload.js';
+import { tr, onLang } from './lang.js';
 
 const FONT = "'Nohemi', Archivo, 'Helvetica Neue', Arial, sans-serif";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -30,9 +31,10 @@ const blurFS = `uniform sampler2D uTex; uniform vec2 uDir; varying vec2 vUv;
     gl_FragColor = c / ws;
   }`;
 // üveges háttér: elmosva, sötétítve, halvány fehér fátyollal, enyhe vignettával; a nagy kép körül lágy árnyék
-const compFS = `uniform sampler2D uTex; uniform float uK, uSh; uniform vec4 uRect; uniform vec2 uRes; varying vec2 vUv;
+// uFit: a forrás kivágása (méret, eltolás): ha a telefont elforgatták, a régi elmosott kép az új képernyőt fedi (cover)
+const compFS = `uniform sampler2D uTex; uniform float uK, uSh; uniform vec4 uRect, uFit; uniform vec2 uRes; varying vec2 vUv;
   void main() {
-    vec3 c = texture2D(uTex, vUv).rgb;
+    vec3 c = texture2D(uTex, vUv * uFit.xy + uFit.zw).rgb;
     float vg = 1.0 - 0.3 * smoothstep(0.3, 0.95, length((vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0)) * 0.9);
     c = c * 0.58 * vg + 0.028;
     vec2 q = abs(vUv * uRes - uRect.xy) - uRect.zw;
@@ -56,7 +58,7 @@ const imgFS = `uniform sampler2D uMap; uniform float uA, uFlip; uniform vec3 uRR
   }`;
 const mk = (fs, u) => new THREE.ShaderMaterial({ vertexShader: fsVS, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false });
 const blurM = mk(blurFS, { uTex: { value: null }, uDir: { value: new THREE.Vector2() } });
-const compM = mk(compFS, { uTex: { value: rtB.texture }, uK: { value: 0 }, uSh: { value: 40 }, uRect: { value: new THREE.Vector4() }, uRes: { value: new THREE.Vector2(1, 1) } });
+const compM = mk(compFS, { uTex: { value: rtB.texture }, uK: { value: 0 }, uSh: { value: 40 }, uRect: { value: new THREE.Vector4() }, uRes: { value: new THREE.Vector2(1, 1) }, uFit: { value: new THREE.Vector4(1, 1, 0, 0) } });
 compM.transparent = true;
 const imgM = new THREE.ShaderMaterial({ vertexShader: imgVS, fragmentShader: imgFS, transparent: true, depthTest: false, depthWrite: false,
   uniforms: { uMap: { value: null }, uA: { value: 0 }, uFlip: { value: 0 }, uR: { value: new THREE.Vector4() }, uRR: { value: new THREE.Vector3() }, uUV: { value: new THREE.Vector4(1, 1, 0, 0) } } });
@@ -70,6 +72,8 @@ warmExtra.push(...[blurM, compM, imgM, nameM].map(m => new THREE.Mesh(quad.geome
 
 // állapot: o a drum.js eleme (o.scr: a kártya mostani helye a képernyőn, CSS px), x: 0 (a helyén) … 1 (nagyban), rugóval
 let o = null, x = 0, v = 0, goal = 0, tex = null, ownTex = false, aspect = 1, srcAsp = 1, srcKind = 'card', natW = 0, nameW = 0, nameH = 0, video = null, wasLoop = false;
+// a nyitáskori képernyő (a telefon elforgatásához, lásd lent)
+let openW = 0, openH = 0;
 export const lbOpenNow = () => !!o && goal > 0;           // nyitva (vagy nyílik): a bemenet ide tartozik
 export const lbActive = () => !!o;
 // hibakereséshez (böngészős teszt): a nyitás állása, a kép mostani mérete és a kivágás
@@ -80,6 +84,7 @@ export function lbOpen(item) {
   if (o) lbFinish();
   o = item; goal = 1; v = 0; x = 0; natW = 0;
   o.lbHide = true;
+  openW = innerWidth; openH = innerHeight; grow = null; lastW = 0; lastH = 0;
   const it = o.it;
   aspect = srcAsp = it.w / it.h; srcKind = 'card';
   if (o.video) {                                          // videó: a saját textúrája, az elejéről (az animáció onnan, ahol tart), nyitva ismétlődik
@@ -136,6 +141,10 @@ function dropTex() {
 }
 export function lbClose() {
   if (!o || goal === 0) return;
+  // másik tájolásban csukva a kártya helye nem érvényes (a lap a régi tájolásban áll, és csukás után újraépül): azonnal
+  if ((innerWidth > innerHeight) !== (openW > openH) || Math.abs(innerWidth - openW) > 40) {
+    lbFinish(); document.body.classList.remove('lb-open', 'lb-out'); return;
+  }
   goal = 0;
   overlay.hold = false;                                   // a háttér újra él (a következő kocka elején vált vissza)
   document.body.classList.add('lb-out'); document.body.classList.remove('lb-open');
@@ -144,6 +153,7 @@ export function lbClose() {
 function lbFinish() {
   if (!o) return;
   o.lbHide = false;
+  rotEl.classList.remove('on');
   overlay.hold = false;
   if (video) { video.loop = wasLoop; video = null; }
   dropTex();
@@ -169,7 +179,51 @@ export function lbUpdate(dt, reduced) {
   // szinte teljesen kinyílva a háttér megáll, és a vászon teljes felbontásra vált (scene.js: applyHold): így a nagy
   // kép a gép felbontás-takarékossága mellett is éles (a háttér addigra teljesen elmosott, letakart)
   else if (goal === 1 && x > 0.985) overlay.hold = true;
+  // súgó: álló telefonon, ha fekve a kép érezhetően nagyobb lenne; ha egyszer már elforgatták, többet nem kell
+  if (o && goal === 1 && innerWidth > innerHeight && phone()) rotated = true;
+  rotEl.classList.toggle('on', !!o && goal === 1 && x > 0.6 && !rotated && innerHeight > innerWidth && phone() && rotGain() >= 1.25);
 }
+
+/* ---------- A telefon elforgatása (Patrik: „ha rákattintunk a képre … odaírni, hogy fordítsd el a telefonod vízszintesen,
+   és addig a kép landscape-ben látszódjon, és az oldal nem ugráljon el, majd ha visszafordítja, normálisan visszaáll”) ----------
+   Nagyítás közben a lap nem épül újra a forgatásra (project.js: lbActive), a háttér a legutóbbi elmosott kép (kitöltve az új
+   képernyőt), a nagy kép a helyén, középen nő meg az új mérethez. Visszafordítva ugyanaz a lap van alatta, csukva a kép a
+   kártyájára úszik vissza; ha fekve csukják be, azonnal eltűnik, és a lap a fekvő képernyőhöz igazodva újraépül.
+   A súgó (alul, középen) csak álló telefonon, és csak ha fekve a kép legalább 25%-kal nagyobb lenne: a 4:3-as képeknél
+   (pl. Használat) a fekvő telefon magassága alig nagyobb, mint az álló szélessége, ott alig nyerünk. */
+let rotated = false, grow = null, lastW = 0, lastH = 0;
+const coarse = matchMedia('(pointer: coarse)');
+const phone = () => coarse.matches && Math.min(screen.width, screen.height) <= 540;
+// a nagy kép helye a mostani képernyőn: fekvő telefonon a teljes képernyő (a kivágás mentén is), név nélkül
+function fitRect(cw, ch) {
+  const land = cw > ch && phone(), mob = cw <= 720 || land;
+  const nm = !land && nameW > 8 ? 14 + nameH : 0;
+  const mw = land ? cw - 16 - safeX() : (mob ? cw - 16 : cw - 80), mh = land ? ch - 16 : (mob ? ch - 32 - nm : ch - 72 - nm);
+  let tw = mw, th = tw / aspect;
+  if (th > mh) { th = mh; tw = th * aspect; }
+  if (natW > 0 && tw > natW * 1.25) { tw = natW * 1.25; th = tw / aspect; }
+  return { tw, th, tcy: (ch - nm) / 2, land, mob };
+}
+// mennyivel lenne nagyobb fekve (becslés az álló képernyőből: fekve a magasság a rövid oldal ~86%-a a böngésző sávja miatt,
+// a szélességből a kijelző kivágása két oldalt)
+function rotGain() {
+  const L = Math.max(screen.width, screen.height), S = Math.min(screen.width, screen.height);
+  const mw = L - 16 - 96, mh = S * 0.86 - 16;
+  let tw = mw; if (tw / aspect > mh) tw = mh * aspect;
+  return tw / Math.max(1, fitRect(innerWidth, innerHeight).tw);
+}
+// a kijelző kivágása két oldalt (fekvő iPhone): env(safe-area-inset-left/right) egy rejtett elemből
+const safeEl = document.createElement('div');
+safeEl.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)';
+document.body.appendChild(safeEl);
+const safeX = () => { const c = getComputedStyle(safeEl); return (parseFloat(c.paddingLeft) || 0) + (parseFloat(c.paddingRight) || 0); };
+// a súgó: kis telefon-ikon, ami elfordul, mellette a felirat
+const rotEl = document.createElement('div');
+rotEl.className = 'lb-rot'; rotEl.setAttribute('aria-hidden', 'true');
+rotEl.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><rect x="7.5" y="3" width="9" height="18" rx="2.2"/><path d="M11 18.2h2"/></svg><span></span>';
+document.body.appendChild(rotEl);
+const rotTxt = () => { rotEl.querySelector('span').textContent = tr({ hu: 'Fordítsd el a telefont, nagyobb lesz a kép', en: 'Turn your phone for a larger view' }); };
+rotTxt(); onLang(rotTxt);
 
 // A látható rész a forrásban (Patrik: a Kurwa borítójánál „furcsán megy össze a kép, összetolódik, majd ugrik egyet”):
 // a kártya a képből középen kivágott, a saját arányára vágott részt mutatja (a belső parallaxis miatt kicsit nagyítva
@@ -192,6 +246,7 @@ function cropOf(w, h, t) {
 
 // rajz (scene.js, a lejátszó üvege után, a kurzor előtt)
 const zero = new THREE.Vector2();
+let curW = 0, curH = 0;
 // held: álló háttér (scene.js applyHold): nincs új pillanatkép és elmosás, a legutóbbi elmosott kép kerül alá, fedve
 overlay.render = held => {
   if (!o || !o.scr) return;
@@ -231,16 +286,24 @@ overlay.render = held => {
   // „nyíljon meg picit nagyobban, legyen értelme, ha már rákattintok”; előtte gépen a képernyő − 180 × − 200 px-be
   // fért, a fekvő képek alig lettek nagyobbak, mint a lapon). Alatta a neve (ha van), a kettő együtt középen.
   // Legfeljebb a forrás 1,25-szöröse (CSS px-ben), hogy nagy, 1×-es monitoron se nyúljon szét pixelesre.
-  const mob = cw <= 720, nm = nameW > 8 ? 14 + nameH : 0;
-  const mw = mob ? cw - 16 : cw - 80, mh = mob ? ch - 32 - nm : ch - 72 - nm;
-  let tw = mw, th = tw / aspect;
-  if (th > mh) { th = mh; tw = th * aspect; }
-  if (natW > 0 && tw > natW * 1.25) { tw = natW * 1.25; th = tw / aspect; }
-  const tcy = (ch - nm) / 2;
+  const F = fitRect(cw, ch), mob = F.mob, tcy = F.tcy;
+  let tw = F.tw, th = F.th;
+  // a képernyő megváltozott (elforgatták): a kép középen, a régi méretéből nő (fogy) az újra, ~0,4 s alatt
+  if (lastW && (innerWidth !== lastW || innerHeight !== lastH) && x > 0.5) grow = { w: curW, h: curH, t: performance.now() };
+  lastW = innerWidth; lastH = innerHeight;
+  if (grow) {
+    const g = clamp((performance.now() - grow.t) / 400, 0, 1), e = 1 - Math.pow(1 - g, 3);
+    tw = lerp(grow.w, tw, e); th = lerp(grow.h, th, e);
+    if (g >= 1) grow = null;
+  }
   const s = o.scr, cx = lerp(s.cx, cw / 2, x), cy = lerp(s.cy, tcy, x), w = lerp(s.w, tw, x), h = lerp(s.h, th, x);
+  curW = w; curH = h;
   // 3) az üveges háttér
   quad.material = compM;
   compM.uniforms.uK.value = held ? 1 : kb; compM.uniforms.uRes.value.set(W, H); compM.uniforms.uSh.value = 46 * pr * kb + 1;
+  const a0 = rtB.width / rtB.height, a1 = cw / ch;              // az elmosott kép és a képernyő aránya (forgatás után más)
+  const fu = a1 < a0 ? a1 / a0 : 1, fv = a1 > a0 ? a0 / a1 : 1;
+  compM.uniforms.uFit.value.set(fu, fv, (1 - fu) / 2, (1 - fv) / 2);
   compM.uniforms.uRect.value.set(cx * pr, (ch - cy) * pr, w / 2 * pr, h / 2 * pr);
   renderer.render(scn, cam);
   // 4) a nagy kép (teljes fényerővel; a helyén a kártya rejtve, onnan nő ki)
@@ -255,7 +318,7 @@ overlay.render = held => {
     renderer.render(scn, cam);
   }
   // 5) a neve alatta, balra igazítva (telefonon középen)
-  if (nameW > 8) {
+  if (nameW > 8 && !F.land) {
     quad.material = nameM;
     nameM.uniforms.uA.value = 0.8 * clamp((x - 0.55) / 0.35, 0, 1);
     const nx = mob ? cx : cx - w / 2 - 4 + nameW / 2, ny = cy + h / 2 + 14 + nameH / 2;

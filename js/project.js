@@ -18,7 +18,7 @@ import { damp } from './util.js';
 import { setupHeap, resetHeap, updateHeap, heapPointer, preloadHeap, heapSettled, onHeapPick, heapKeep } from './heap.js';
 import { openContact } from './contact.js';
 import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut, drumInStrip, drumTap } from './drum.js';
-import { lbOpenNow, lbClose, lbReset } from './lightbox.js';
+import { lbOpenNow, lbClose, lbReset, lbActive } from './lightbox.js';
 import { tr, onLang } from './lang.js';
 
 const root = document.getElementById('project');
@@ -594,12 +594,41 @@ function placeTouch(p) {
   touchBtn.style.transform = `translate(${L.vw / 2 - o.btnW / 2}px, ${y - o.btnH / 2}px)`;
   touchBtn.classList.toggle('on', isOpen && !closing && heapSettled() && y > 0 && y < L.vh);
 }
+// Átméretezéskor (pl. a telefon elforgatásakor) a henger újraépül, és a lap mérete megváltozik: a görgetés helyét eddig
+// pixelben vittük át, így máshol állt a lap. Most a képernyő közepén álló elem (és azon belül a hely aránya) marad középen.
+// Az elemeket fajta + forrás + sorszám azonosítja (a fekvő és az álló elrendezésben más lehet a sorrend körül a többi).
+function anchorOf() {
+  if (!L || !L.drum || !L.drum.items) return null;
+  const D = L.drum, p = D.pageOf(s), seen = {};
+  let best = null, bd = Infinity;
+  for (const it of D.items) {
+    const key = it.kind + '|' + (it.src || '');
+    seen[key] = (seen[key] || 0) + 1;
+    const h = Math.max(1, it.h || 1), d = Math.abs(p - it.yc) - h / 2;
+    if (d < bd) { bd = d; best = { key, n: seen[key], f: clamp((p - (it.yc - h / 2)) / h, 0, 1) }; }
+  }
+  return best;
+}
+function restoreAnchor(a) {
+  if (!a || !L || !L.drum || !L.drum.items) return;
+  const D = L.drum, seen = {};
+  const it = D.items.find(q => { const key = q.kind + '|' + (q.src || ''); seen[key] = (seen[key] || 0) + 1; return key === a.key && seen[key] === a.n; });
+  if (!it) return;
+  const h = Math.max(1, it.h || 1), pT = it.yc - h / 2 + a.f * h;
+  let lo = 0, hi = L.sMax;                                       // a lap-térkép (pageOf) nem csökkenő: felezéssel
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (D.pageOf(m) < pT) lo = m; else hi = m; }
+  s = tgt = clamp(hi, 0, L.sMax); vel = 0;
+}
 export function updateProject(dt) {
   const liftT = isOpen && !closing ? 0 : 1.4;                       // a kamera egyenesen néz a kártyákra
   if (Math.abs(lift - liftT) > 1e-4) { lift = damp(lift, liftT, 4, dt); setCameraLift(lift); }
   if (!group) return;
-  if (visH !== builtVisH || innerWidth !== L.vw || innerHeight !== L.vh) {   // átméretezés: újraépítés, megjelenés nélkül
+  // átméretezés: újraépítés, megjelenés nélkül; nagyítás közben nem (a telefont elforgatva a lap ne ugráljon el: ha
+  // visszafordítják, ugyanaz a lap van alatta; ha fekve csukják be, a csukás után épül újra)
+  if ((visH !== builtVisH || innerWidth !== L.vw || innerHeight !== L.vh) && !lbActive()) {
+    const anc = anchorOf();
     morphT = 99; drumSkipIntro(); build(); cards.concat(gal).forEach(c => { c.a = 1; c.av = 0; });
+    restoreAnchor(anc);
   }
   openT += dt;
   // fizika
