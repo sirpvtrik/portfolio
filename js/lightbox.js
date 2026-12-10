@@ -9,6 +9,8 @@
 import { renderer, overlay, warmExtra } from './scene.js';
 import { ownBitmap } from './preload.js';
 import { tr, onLang } from './lang.js';
+import { cursorHead } from './cursor.js';
+import { CMP_HEAD, CMP_FRAG, cmpUniforms, cmpState, cmpFrame, cmpLabels } from './compare.js';
 
 const FONT = "'Nohemi', Archivo, 'Helvetica Neue', Arial, sans-serif";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -57,6 +59,16 @@ const imgFS = `uniform sampler2D uMap; uniform float uA, uFlip; uniform vec3 uRR
     }
     gl_FragColor = vec4(t.rgb, uA * t.a * m);
   }`;
+// az összehasonlító kép (Water) nagyban: ugyanaz a csúszka / kaparás, mint a kártyán (js/compare.js); a px-ben mért
+// formák (pálca, gomb, feliratok) a kártya méretében vannak (uSz), így a nagy kép a kártya pontos nagyítása
+const cmpFS = `uniform sampler2D map; uniform float uA; uniform vec4 uUV; varying vec2 vUv;
+${CMP_HEAD}
+  void main() {
+    vec2 uvW = vUv * uUV.xy + uUV.zw;
+    vec4 sampledDiffuseColor = texture2D(map, uvW);
+${CMP_FRAG}
+    gl_FragColor = vec4(sampledDiffuseColor.rgb, uA);
+  }`;
 const mk = (fs, u) => new THREE.ShaderMaterial({ vertexShader: fsVS, fragmentShader: fs, uniforms: u, depthTest: false, depthWrite: false });
 const blurM = mk(blurFS, { uTex: { value: null }, uDir: { value: new THREE.Vector2() } });
 const compM = mk(compFS, { uTex: { value: rtB.texture }, uK: { value: 0 }, uSh: { value: 40 }, uRect: { value: new THREE.Vector4() }, uRes: { value: new THREE.Vector2(1, 1) }, uFit: { value: new THREE.Vector4(1, 1, 0, 0) } });
@@ -65,11 +77,15 @@ const imgM = new THREE.ShaderMaterial({ vertexShader: imgVS, fragmentShader: img
   uniforms: { uMap: { value: null }, uA: { value: 0 }, uFlip: { value: 0 }, uR: { value: new THREE.Vector4() }, uRR: { value: new THREE.Vector3() }, uUV: { value: new THREE.Vector4(1, 1, 0, 0) } } });
 const nameM = new THREE.ShaderMaterial({ vertexShader: imgVS, fragmentShader: imgFS, transparent: true, depthTest: false, depthWrite: false,
   uniforms: { uMap: { value: null }, uA: { value: 0 }, uFlip: { value: 0 }, uR: { value: new THREE.Vector4() }, uRR: { value: new THREE.Vector3() }, uUV: { value: new THREE.Vector4(1, 1, 0, 0) } } });
+const emptyT = new THREE.Texture();
+const LU = Object.assign({ map: { value: emptyT }, uA: { value: 0 }, uR: { value: new THREE.Vector4() }, uUV: { value: new THREE.Vector4(1, 1, 0, 0) } },
+  cmpUniforms(emptyT, 1, 1, 14));
+const cmpM = new THREE.ShaderMaterial({ vertexShader: imgVS, fragmentShader: cmpFS, transparent: true, depthTest: false, depthWrite: false, uniforms: LU });
 const nameCv = document.createElement('canvas'), nameTex = new THREE.CanvasTexture(nameCv);
 nameTex.minFilter = THREE.LinearFilter; nameTex.generateMipmaps = false;
 nameM.uniforms.uMap.value = nameTex;
 // előmelegítés (js/warmup.js): a nagyítás anyagai is a betöltő alatt fordulnak (különben az első nagyításkor akadt)
-warmExtra.push(...[blurM, compM, imgM, nameM].map(m => new THREE.Mesh(quad.geometry, m)));
+warmExtra.push(...[blurM, compM, imgM, nameM, cmpM].map(m => new THREE.Mesh(quad.geometry, m)));
 
 // állapot: o a drum.js eleme (o.scr: a kártya mostani helye a képernyőn, CSS px), x: 0 (a helyén) … 1 (nagyban), rugóval
 let o = null, x = 0, v = 0, goal = 0, tex = null, ownTex = false, aspect = 1, srcAsp = 1, srcKind = 'card', natW = 0, nameW = 0, nameH = 0, video = null, wasLoop = false;
@@ -77,6 +93,10 @@ let o = null, x = 0, v = 0, goal = 0, tex = null, ownTex = false, aspect = 1, sr
 let openW = 0, openH = 0;
 export const lbOpenNow = () => !!o && goal > 0;           // nyitva (vagy nyílik): a bemenet ide tartozik
 export const lbActive = () => !!o;
+// az összehasonlító kép nagyban: lc = { cm: a csúszka állapota, it: a kártya mérete, bias: { cm: LU } } (a cmpFrame-nek),
+// lcHov: a kurzor a csúszka fölött (a kurzor gyűrűje rejtve, a drum.js kérdezi), texB2: a B kép teljes felbontásban
+let lc = null, lcHov = false, lcLab = null, texB2 = null, lcRect = null, cmpTouch = null;
+export const lbCmpHover = () => lcHov;
 // hibakereséshez (böngészős teszt): a nyitás állása, a kép mostani mérete és a kivágás
 let dbg = null;
 export const lbDebug = () => dbg;
@@ -89,7 +109,9 @@ export function lbOpen(item) {
   zReset();
   const it = o.it;
   aspect = srcAsp = it.w / it.h; srcKind = 'card';
-  if (o.video) {                                          // videó: a saját textúrája, az elejéről (az animáció onnan, ahol tart), nyitva ismétlődik
+  lc = null; lcHov = false; lcRect = null; cmpTouch = null;
+  if (o.cmpSrc) openCmp(o);
+  else if (o.video) {                                          // videó: a saját textúrája, az elejéről (az animáció onnan, ahol tart), nyitva ismétlődik
     video = o.video; wasLoop = video.loop; video.loop = true;
     if (!wasLoop) try { video.currentTime = 0; } catch (_) {}   // az ismétlődő animáció ott folytatja, ahol a kártyán tartott
     const pr = video.play(); if (pr && pr.catch) pr.catch(() => {});
@@ -125,22 +147,86 @@ export function lbOpen(item) {
   document.body.classList.add('lb-open'); document.body.classList.remove('lb-out');
 }
 // im: ImageBitmap (már fejjel lefelé dekódolva, ahogy a WebGL várja: flipY nélkül tölthető fel), vagy tartalékként <img>
+function mkTex(im) {
+  const t = new THREE.Texture(im); t.needsUpdate = true;
+  t.flipY = !(typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap);
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
 function useImage(im) {
   dropTex();
-  tex = new THREE.Texture(im); tex.needsUpdate = true; ownTex = true;
-  tex.flipY = !(typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap);
-  tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex = mkTex(im); ownTex = true;
   const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
   aspect = srcAsp = w / h; natW = w; srcKind = 'image';
   imgM.uniforms.uMap.value = tex;
 }
 // a saját textúra (és a dekódolt kép) eldobása
 function dropTex() {
-  if (!ownTex || !tex) return;
-  const im = tex.image;
-  tex.dispose();
-  if (im && im.close) im.close();
+  if (!ownTex) return;
+  for (const t of [tex, texB2]) {
+    if (!t) continue;
+    const im = t.image;
+    t.dispose();
+    if (im && im.close) im.close();
+  }
+  texB2 = null;
 }
+
+/* ---------- Az összehasonlító kép nagyban (Water) ----------
+   Patrik: „amikor megnyitom nagyba, akkor csak ez látszódik, itt is legyen a csúszkás megoldás”: nagyban is mindkét kép
+   látszik, a csúszkával (a kaparással), ugyanúgy, mint a kártyán (js/compare.js). A kártya állapotából folytatja (a pálca
+   ott áll, ahol volt, a gomb ott, ahol a kurzor), és kockánként visszaadja neki: csukáskor a nagy kép pontosan a kártya
+   állapotába ér vissza. Gépen a kurzort követi (a gomb maga a kurzor), érintésnél egy ujjal húzva mozog (két ujjal
+   nagyítható, mint a többi kép); a képre koppintás nem csuk (csak mellé). */
+const CMP_KEYS = ['d', 'e', 'vd', 've', 'ky', 'vky', 'R', 'r', 'rest', 'kx', 'kyy', 'kr', 'vkr', 'hv', 'ox', 'oy', 'time', 'v'];
+const cmpCopy = (a, b) => {                               // b állapota → a (a kaparás nyoma is, saját példányban)
+  for (const k of CMP_KEYS) a[k] = b[k];
+  a.tp = b.tp.map(q => Object.assign({}, q)); a.cp = b.cp ? Object.assign({}, b.cp) : null;
+};
+const hoverMQ = matchMedia('(hover: hover)');
+function openCmp(item) {
+  const it = item.it, f = item.cmpFrom, cm = cmpState(f ? f.R : 14);
+  if (f) { cmpCopy(cm, f); f.swept = true; f.sweep = -1; f.auto = -1; }   // (a kártya se mutassa be magát közben)
+  cm.swept = true; cm.touch = null;
+  LU.uSz.value.set(it.w, it.h);
+  lc = { cm, it: { w: it.w, h: it.h }, bias: { cm: LU }, loaded: true, from: f };
+  tex = item.texs[0]; ownTex = false; texB2 = null;
+  LU.map.value = tex; LU.uMapB.value = item.cmpB;
+  // a feliratok a kártyáéval egyező helyen és méretben, de a nagy kép felbontásában (élesek)
+  const F = fitRect(innerWidth, innerHeight), q = Math.min(2, window.devicePixelRatio || 1) * Math.max(1, F.tw / it.w);
+  lcLab = item.cmpL ? cmpLabels(it.w, item.cmpL, q) : null;
+  LU.uLab.value = lcLab ? lcLab.tex : item.cmpB; LU.uLabR.value.set(lcLab ? lcLab.sh / it.h : 1, lcLab ? 0.78 : 0);
+  // a két kép teljes felbontásban (háttérszálon dekódolva); addig a kártya vásznai
+  const want = item, get = src => ownBitmap(src, true).catch(() => null);
+  Promise.all([get(it.src), get(item.cmpSrc)]).then(([a, b]) => {
+    if (o === want && goal === 1 && lc && a && b) {
+      dropTex();
+      tex = mkTex(a); texB2 = mkTex(b); ownTex = true;
+      const w = a.naturalWidth || a.width, h = a.naturalHeight || a.height;
+      aspect = srcAsp = w / h; natW = w; srcKind = 'image';
+      LU.map.value = tex; LU.uMapB.value = texB2;
+    } else for (const b2 of [a, b]) if (b2 && b2.close) b2.close();
+  });
+}
+// kockánként (lbUpdate): a kurzor (gépen) a nagy kép fölött, a kártya méretében mérve
+function cmpStep(dt) {
+  const R = lcRect, hd = cursorHead();
+  let over = false, tx = 0.5, ty = 0.5;
+  if (R && goal === 1 && lastType !== 'touch' && hd.x > -9000 && hoverMQ.matches) {
+    tx = (hd.x - R.cx) / R.w + 0.5; ty = 0.5 - (hd.y - R.cy) / R.h;
+    over = tx >= 0 && tx <= 1 && ty >= 0 && ty <= 1;
+    tx = clamp(tx, 0, 1); ty = clamp(ty, 0, 1);
+  }
+  lcHov = cmpFrame(lc, over, tx, ty, dt, false, R ? 0.02 * innerHeight * lc.it.w / Math.max(1, R.w) : 0);
+  if (lc.from) cmpCopy(lc.from, lc.cm);                   // a kártya ugyanott áll (csukáskor oda ér vissza)
+}
+// a pont (CSS px) a nagy képen van-e, és hol (uv, y felfelé)
+const cmpUV = P => {
+  const R = lcRect;
+  if (!R) return null;
+  const u = (P.x - R.cx) / R.w + 0.5, v = 0.5 - (P.y - R.cy) / R.h;
+  return u >= 0 && u <= 1 && v >= 0 && v <= 1 ? { x: u, y: v } : null;
+};
 export function lbClose() {
   if (!o || goal === 0) return;
   // másik tájolásban csukva a kártya helye nem érvényes (a lap a régi tájolásban áll, és csukás után újraépül): azonnal
@@ -162,6 +248,12 @@ function lbFinish() {
   dropTex();
   tex = null; ownTex = false; o = null; x = 0; v = 0; goal = 0;
   imgM.uniforms.uMap.value = null;
+  if (lc) {
+    if (lc.from) { lc.from.touch = null; }
+    if (lcLab) lcLab.tex.dispose();
+    lc = null; lcLab = null; lcHov = false; lcRect = null; cmpTouch = null;
+    LU.map.value = emptyT; LU.uMapB.value = emptyT; LU.uLab.value = emptyT;
+  }
 }
 // a projekt bezárásakor / újraépítéskor azonnal
 export function lbReset() {
@@ -188,6 +280,7 @@ export function lbUpdate(dt, reduced) {
     zs = lerp(zs, zT.s, f); zx = lerp(zx, zT.x, f); zy = lerp(zy, zT.y, f);
     if (Math.abs(zs - zT.s) < 1e-3 && Math.abs(zx - zT.x) < 0.3 && Math.abs(zy - zT.y) < 0.3) { zs = zT.s; zx = zT.x; zy = zT.y; zT = null; }
   }
+  if (lc) cmpStep(dt);
   // súgó telefonon: amíg még nem nagyított (ebben a látogatásban)
   hintEl.classList.toggle('on', !!o && goal === 1 && x > 0.6 && !zoomedOnce && phone());
 }
@@ -266,8 +359,15 @@ export function lbPointer(type, e) {
     if (goal !== 1) return;
     pts.set(e.pointerId, P);
     zT = null;
-    if (pts.size === 1) tap = { x: P.x, y: P.y, t: now, ok: true };
-    else { tap = null; const m = midOf(); pinch = { d0: dist2(), s0: zs, m0: m, X0: fitB.cx + zx, Y0: fitB.cy + zy }; }
+    if (pts.size === 1) {
+      tap = { x: P.x, y: P.y, t: now, ok: true };
+      // az összehasonlító képen egy ujjal a csúszka mozog (a kaparásnál a kép kaparódik), a nagyított kép nem húzódik
+      const uv = lc && cmpUV(P);
+      if (uv) { cmpTouch = e.pointerId; lc.cm.touch = uv; }
+    } else {
+      cmpRelease();                                       // második ujj: csípés (a csúszka ott marad, ahol volt)
+      tap = null; const m = midOf(); pinch = { d0: dist2(), s0: zs, m0: m, X0: fitB.cx + zx, Y0: fitB.cy + zy };
+    }
     return;
   }
   if (!pts.has(e.pointerId)) return;
@@ -275,6 +375,11 @@ export function lbPointer(type, e) {
     const prev = pts.get(e.pointerId);
     pts.set(e.pointerId, P);
     if (tap && Math.hypot(P.x - tap.x, P.y - tap.y) > 10) tap.ok = false;
+    if (cmpTouch === e.pointerId) {                       // a csúszka az ujjal (a kép szélén túl a szélén marad)
+      const R = lcRect;
+      if (R) lc.cm.touch = { x: clamp((P.x - R.cx) / R.w + 0.5, 0, 1), y: clamp(0.5 - (P.y - R.cy) / R.h, 0, 1) };
+      return;
+    }
     if (pinch && pts.size >= 2) {                          // csípés: a két ujj közti pont alatt ugyanaz a képrész marad
       const m = midOf(), sN = clamp(pinch.s0 * dist2() / pinch.d0, 0.5, maxZ() * 1.3);
       zs = sN;
@@ -290,6 +395,7 @@ export function lbPointer(type, e) {
   }
   // up / cancel
   pts.delete(e.pointerId);
+  if (cmpTouch === e.pointerId) cmpRelease();
   if (pinch) {
     if (pts.size < 2) { pinch = null; if (pts.size === 0) settle(); }
     return;
@@ -298,6 +404,13 @@ export function lbPointer(type, e) {
   if (tap && tap.ok && type === 'up' && now - tap.t < 350) onTap(tap.x, tap.y, tap.t, now);
   else settle();
   tap = null;
+}
+// a csúszka elengedése: ott marad, ahová húzták
+function cmpRelease() {
+  if (cmpTouch == null || !lc) { cmpTouch = null; return; }
+  const c = lc.cm;
+  if (c.touch && c.d != null) c.rest = c.touch.x;
+  c.touch = null; cmpTouch = null;
 }
 // down: a koppintás lenyomásának ideje, up: a felengedéséé; dupla, ha az előző felengedése után 350 ms-on belül nyomták le újra
 function onTap(x, y, down, up) {
@@ -309,7 +422,9 @@ function onTap(x, y, down, up) {
   }
   lastTap = { x, y, t: up };
   clearTimeout(tapTimer);
-  tapTimer = setTimeout(() => { lastTap = null; if (o && goal === 1 && zs < 1.02 && !zT && !pts.size) lbClose(); }, 350);
+  // az összehasonlító képre koppintva nem csuk (ott a csúszkát mozgatja), csak mellé
+  const onCmp = !!(lc && cmpUV({ x, y }));
+  tapTimer = setTimeout(() => { lastTap = null; if (o && goal === 1 && zs < 1.02 && !zT && !pts.size && !onCmp) lbClose(); }, 350);
 }
 // kattintás (a #pjInput click-je): egérrel csuk, érintésnél a koppintásokat az lbPointer kezeli
 export function lbClick() { if (lastType === 'mouse' || lastType === '') lbClose(); }
@@ -405,7 +520,15 @@ overlay.render = held => {
   compM.uniforms.uRect.value.set(cx * pr, (ch - cy) * pr, w / 2 * pr, h / 2 * pr);
   renderer.render(scn, cam);
   // 4) a nagy kép (teljes fényerővel; a helyén a kártya rejtve, onnan nő ki)
-  if (imgM.uniforms.uMap.value) {
+  lcRect = { cx, cy, w, h };
+  if (lc) {                                               // az összehasonlító kép: a csúszkával (lásd fent)
+    quad.material = cmpM;
+    LU.uA.value = 1;
+    LU.uR.value.set(cx / cw * 2 - 1, 1 - cy / ch * 2, w / cw, h / ch);
+    LU.uUV.value.fromArray(cropOf(w, h, clamp(x, 0, 1)));
+    dbg = { x, w, h, uv: LU.uUV.value.toArray(), src: srcKind, file: o && o.it.src, asp: srcAsp, zs, zx, zy, cmp: { d: lc.cm.d, kr: lc.cm.kr, hv: lc.cm.hv, touch: lc.cm.touch } };
+    renderer.render(scn, cam);
+  } else if (imgM.uniforms.uMap.value) {
     quad.material = imgM;
     imgM.uniforms.uA.value = 1;                           // csukáskor sem halványul: pontosan a kártya helyére ér, ott cserélődik
     imgM.uniforms.uR.value.set(cx / cw * 2 - 1, 1 - cy / ch * 2, w / cw, h / ch);
