@@ -1284,18 +1284,20 @@ function cmpFrame(o, over, tx, ty, dt, near, curR) {
     c.hv = hv;
     let td = c.rest, tky = 0.5;
     if (T) { td = T.x; tky = T.y; }
-    else if (hv) {
-      const mx = c.kr / it.w * 1.1, my = c.kr / it.h * 1.1;
-      td = clamp(tx, mx, 1 - mx); tky = clamp(ty, my, 1 - my); c.rest = 0.5;
-    }
+    else if (hv) { td = tx; tky = ty; c.rest = 0.5; }
     if (c.sweep >= 0) {                                                 // bemutató: jobbra, balra, vissza középre (~2,6 s)
       c.sweep += dt;
       const p = c.sweep / 2.6;
       if (p >= 1) c.sweep = -1; else td = 0.5 + 0.27 * Math.sin(p * Math.PI * 2) * Math.sqrt(1 - p);
     }
-    if (hv) { c.kx = td; c.kyy = tky; }                                 // (a gomb maga a kurzor)
-    const mx = c.R / it.w * 1.1, my = c.R / it.h * 1.3;
-    td = clamp(td, mx, 1 - mx); tky = clamp(tky, my, 1 - my);
+    // a gomb a képen belül marad (mk, mky); a pálca viszont a kép széléig, kicsit azon túl is elmegy, így az egyik kép
+    // teljesen látszik (Patrik: „nem tudom az oldalához húzni”; előtte a gombbal együtt a széltől ~1,1 gombsugárnyira
+    // megállt): a szélső sávban, ahol a gomb már nem mehet tovább, a pálca gyorsabban halad, és a szélnél épp túléri
+    const mk = c.R * 1.27 / it.w, mky = c.R * 1.27 / it.h, ex = (c.R * 0.28 + 1.5) / it.w;
+    if (hv) { c.kx = clamp(td, mk, 1 - mk); c.kyy = clamp(tky, mky, 1 - mky); }   // (a gomb maga a kurzor)
+    td = td < mk ? lerp(-ex, mk, clamp(td / mk, 0, 1)) : td > 1 - mk ? lerp(1 + ex, 1 - mk, clamp((1 - td) / mk, 0, 1)) : td;
+    const my = c.R / it.h * 1.3;
+    tky = clamp(tky, my, 1 - my);
     const kT = hv || T ? c.R * 1.15 : c.R;                              // a gomb célmérete (megfogva kicsit nagyobb)
     const ret = !T && !hv && c.sweep < 0;                               // elengedve: lassú, túllendülés nélküli visszaúszás
     if (reduced) { c.d = c.e = td; c.ky = tky; c.vd = c.ve = c.vky = 0; c.kr = kT; c.r = 0; c.ox = c.oy = 0; }
@@ -1317,7 +1319,7 @@ function cmpFrame(o, over, tx, ty, dt, near, curR) {
       c.r -= c.r * (1 - Math.exp(-dt * 14));                           // a régi gomb a pálcába húzódik
       c.ox -= c.ox * f; c.oy -= c.oy * f;
     }
-    if (!hv) { c.kx = c.d + c.ox; c.kyy = c.ky + c.oy; }               // a pálca közepén (elengedéskor onnan, ahol volt)
+    if (!hv) { c.kx = clamp(c.d + c.ox, mk, 1 - mk); c.kyy = clamp(c.ky + c.oy, mky, 1 - mky); }   // a pálca közepén (elengedéskor onnan, ahol volt)
     U.uCm.value.set(0, c.d, c.e, c.ky);
     U.uCm2.value.set(c.R, c.R * 0.28, 1, 0);
     U.uCm3.value.set(c.kx, c.kyy, c.kr > 0.3 ? c.kr : 0, c.r > 0.3 ? c.r : 0);
