@@ -165,10 +165,22 @@ function render() {
   renderer.autoClear = true;
 }
 // update(dt): minden kockában a rajzolás előtt fut (animáció, zene, lejátszó)
-// Önszabályozó felbontás (Patrik: ne legyen „gépgyilkos”): ha a gép tartósan nem bírja (az átlag 42 képkocka/mp alatt),
-// a rajzolási felbontást lépésenként lejjebb vesszük (2 → 1,75 → … → 1), felfelé nem megy vissza. A betöltő alatt és
-// utána pár másodpercig nem mér (shader-fordítás), és a kiugró szüneteket (háttérbe tett lap) kihagyja.
+// Önszabályozó felbontás (Patrik: ne legyen „gépgyilkos”, de: „telefonon nagyon pixelesre veszi egy idő után … az
+// olvashatóság és a minőség árára megy”). Előtte egyirányú volt: 42 képkocka/mp alatt 0,25-ös lépésekben ment lefelé,
+// 1×-ig (a 3×-os telefonkijelzőn ettől lett pixeles), és soha nem ment vissza; a kis lépés gyakran nem is segített
+// (a kijelző 60 Hz-es ütemében egy kicsit gyorsabb kocka ugyanúgy 30 kép/mp), így addig lépett, amíg el nem érte az 1×-t.
+// Most minden váltás próba, amit a következő mérés (50 kocka) igazol vagy visszavon:
+// - lefelé csak tartós lassúságnál (36 képkocka/mp alatt), egyből a legkisebbre (PR_MIN: retinán / telefonon 1,5×,
+//   különben 1×); ha nem lett érezhetően gyorsabb (pl. energiatakarékos módban a böngésző 30 képkockánál megfogja, vagy
+//   nem a rajzolás a lassú), visszaáll, és egy ideig nem próbálja újra (60 s, utána egyre ritkábban);
+// - felfelé lépésenként (0,25) próbál vissza, legkorábban 30 s múlva (ez minden sikertelen próbánál duplázódik, hogy ne
+//   ugráljon); ha a nagyobb felbontás nem lassít érezhetően, marad, és jöhet a következő lépés;
+// - a betöltő alatt és utána pár másodpercig nem mér (shader-fordítás), a kiugró szüneteket (háttérbe tett lap) kihagyja.
+const PR_MAX = Math.min(window.devicePixelRatio || 1, 2), PR_MIN = PR_MAX >= 2 ? 1.5 : 1, PR_STEP = 0.25;
+const SLOW = 1000 / 36, FAST = 1000 / 54;
 let fpsT = 0, fpsSum = 0, fpsN = 0, fpsHold = 240;
+let trial = null, downAt = 0, downWait = 60000, upAt = 0, upWait = 30000, okAvg = 0;
+function setPR(pr) { renderer.setPixelRatio(pr); resize(); fpsHold = 45; fpsSum = 0; fpsN = 0; }
 function adaptResolution() {
   const now = performance.now(), d = now - fpsT; fpsT = now;
   if (window.MPIntro && window.MPIntro.t2 == null) return;      // a betöltő alatt nem mérünk
@@ -179,7 +191,19 @@ function adaptResolution() {
   if (fpsN < 50) return;
   const avg = fpsSum / fpsN; fpsSum = 0; fpsN = 0;
   const pr = renderer.getPixelRatio();
-  if (avg > 24 && pr > 1) { renderer.setPixelRatio(Math.max(1, pr - 0.25)); resize(); fpsHold = 45; }
+  if (trial) {                                                   // az előző váltás igazolása
+    const t = trial; trial = null;
+    if (t.down) {
+      if (avg > t.before * 0.88) { setPR(t.from); downAt = now + downWait; downWait *= 2; }   // nem segített: vissza
+      else upAt = now + upWait;
+    } else if (avg > Math.max(t.before * 1.12, FAST)) { setPR(t.from); upAt = now + upWait; upWait *= 2; }   // lassított
+    else okAvg = avg;               // ezen a felbontáson ugyanolyan gyors: ennél lassabb kockáknál nem próbál lejjebb
+    return;
+  }
+  if (avg > SLOW && pr > PR_MIN + 0.01 && now > downAt && !(okAvg && avg < okAvg * 1.12)) {
+    trial = { from: pr, before: avg, down: true }; okAvg = 0; setPR(PR_MIN);
+  }
+  else if (pr < PR_MAX - 0.01 && now > upAt) { trial = { from: pr, before: avg, down: false }; setPR(Math.min(PR_MAX, pr + PR_STEP)); }
 }
 // A betöltő alatt nem rajzolunk (a vászon úgyis fekete): az első rajzolás a shaderek fordításával együtt az előmelegítés
 // része (js/warmup.js), az kapcsolja be (goLive). Így a betöltő alatt a GPU sem dolgozik feleslegesen.
