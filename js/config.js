@@ -16,7 +16,7 @@ export const PROJECTS = [
       // rendszerezett, digitalizált betűk, jobbra az eredeti fotók
       full: [
         { src: 'assets/projects/water/abc-rendszerezett.webp', compare: 'assets/projects/water/abc-eredeti.webp', aspect: 1920 / 1080,
-          labels: [{ hu: 'Átméretezett', en: 'Resized' }, { hu: 'Eredeti', en: 'Original' }] },
+          labels: [{ hu: 'Rendszerezett', en: 'Arranged' }, { hu: 'Eredeti fotók', en: 'Original photos' }] },
       ],
       gallery: [],
     } },
