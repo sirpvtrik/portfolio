@@ -1239,27 +1239,29 @@ const CMP_FRAG = `
           float shade = (1.0 - ins) * exp(-max(g, 0.0) / 3.5) * 0.4;
           col *= 1.0 - shade * vis;
           col += vec3(rim + inner + spec + ins * 0.03) * vis;
-          // a gombon két kis nyíl (‹ ›): húzható
+          // a gombon két kis nyíl (‹ ›): húzható. A kép szélénél a szél felé mutató elfogy (arra már nem lehet tovább húzni;
+          // Patrik), a megmaradó középre csúszik (uCm2.x: a bal, uCm2.w: a jobb nyíl láthatósága)
           if (uCm.x < 0.5 && wk > 0.5) {
-            float a = kr * 0.2, cs = 1e5;
+            float a = kr * 0.2, ch = 0.0;
             for (int i = 0; i < 2; i++) {
               float sd = i == 0 ? -1.0 : 1.0;
-              vec2 q = P - KC - vec2(sd * kr * 0.44, 0.0);
+              float av = i == 0 ? uCm2.x : uCm2.w, ao = i == 0 ? uCm2.w : uCm2.x;
+              vec2 q = P - KC - vec2(sd * kr * 0.44 * ao, 0.0);
               q.x *= sd;
               vec2 pa = q - vec2(-a * 0.5, a), ba = vec2(a, -a);
               float h1 = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
               vec2 pb = q - vec2(0.5 * a, 0.0), bb = vec2(-a, -a);
               float h2 = clamp(dot(pb, bb) / dot(bb, bb), 0.0, 1.0);
-              cs = min(cs, min(length(pa - ba * h1), length(pb - bb * h2)));
+              ch += clamp(1.15 - min(length(pa - ba * h1), length(pb - bb * h2)), 0.0, 1.0) * av;
             }
-            col += vec3(0.75) * clamp(1.15 - cs, 0.0, 1.0) * vis * smoothstep(0.5, 0.9, wk);
+            col += vec3(0.75) * min(ch, 1.0) * vis * smoothstep(0.5, 0.9, wk);
           }
           sampledDiffuseColor.rgb = col;
         }`;
 
 const CMP_R = 0.135, CMP_HOLD = 0.15, CMP_LIFE = 1.65;   // a kaparás nyoma: sugár (a kép magasságához), kitartás, élettartam (s)
 const cmpUniforms = (texB, w, h, R, texL) => ({ uMapB: { value: texB }, uLab: { value: texL || texB }, uLabR: { value: new THREE.Vector2(1, 0) }, uCm: { value: new THREE.Vector4(0, 0.5, 0.5, 0.5) },
-  uCm2: { value: new THREE.Vector4(R, R * 0.3, 1, 0) }, uCm3: { value: new THREE.Vector4(0.5, 0.5, 0, R) }, uSz: { value: new THREE.Vector2(w, h) },
+  uCm2: { value: new THREE.Vector4(1, R * 0.28, 1, 1) }, uCm3: { value: new THREE.Vector4(0.5, 0.5, 0, R) }, uSz: { value: new THREE.Vector2(w, h) },
   uTp: { value: Array.from({ length: CMP_TN + 1 }, () => new THREE.Vector4()) }, uTn: { value: 0 },
   uTb: { value: new THREE.Vector4(0, 0, -1, -1) } });
 // Kockánként (az összehasonlító kép): over / tx, ty: a kurzor a kép fölött (uv, y felfelé); near: a kép a képernyő közepén áll
@@ -1321,7 +1323,9 @@ function cmpFrame(o, over, tx, ty, dt, near, curR) {
     }
     if (!hv) { c.kx = clamp(c.d + c.ox, mk, 1 - mk); c.kyy = clamp(c.ky + c.oy, mky, 1 - mky); }   // a pálca közepén (elengedéskor onnan, ahol volt)
     U.uCm.value.set(0, c.d, c.e, c.ky);
-    U.uCm2.value.set(c.R, c.R * 0.28, 1, 0);
+    // a nyilak: a szél felé mutató elfogy, ahogy a pálca a szélső sávba ér (ott a gomb már nem megy tovább)
+    const av = x => { const t = clamp(x / mk, 0, 1); return t * t * (3 - 2 * t); };   // (a szélvonalnál már nincs)
+    U.uCm2.value.set(av(c.d), c.R * 0.28, 1, av(1 - c.d));
     U.uCm3.value.set(c.kx, c.kyy, c.kr > 0.3 ? c.kr : 0, c.r > 0.3 ? c.r : 0);
     return;
   }
