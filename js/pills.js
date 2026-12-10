@@ -1,6 +1,6 @@
 // Pill-torony: geometria, címke-textúrák, üveg, hover, görgetés
 import { PROJECTS, N, START, S, PW, PH, SP, TOWER_Y, VIEW_N, DETAIL_TEST } from './config.js';
-import { prefetchProject } from './preload.js';
+import { prefetchProject, ownBitmap } from './preload.js';
 import { renderer, camera, scene, canvas, onLayer, LAYER_BG, LAYER_GLASS, LAYER_TEXT, U, visH } from './scene.js';
 import { glassVS, glassFS, glassBackFS } from './shaders/glass.js';
 import { damp } from './util.js';
@@ -60,10 +60,14 @@ const SILVER = [[0.76, 0.77, 0.8], [0.58, 0.59, 0.62], [0.44, 0.45, 0.48]];
 export const paletteOf = i => PROJECTS[i].palette || palettes[i] || (PROJECTS[i].color ? [PROJECTS[i].color, PROJECTS[i].color, PROJECTS[i].color] : SILVER);
 
 // 3 jellemző árnyalat a képből (k-közép a telített képpontokon), világostól sötétig, fényként használható fényerőre hozva
-function extractPalette(img) {
+// flipped: a kép fejjel lefelé van (a textúrának dekódolt ImageBitmap): visszafordítva rajzoljuk, hogy a képpontok sorrendje
+// (és így a k-közép kiinduló pontjai, a paletta) ugyanaz maradjon
+function extractPalette(img, flipped) {
   const W = 48, H = Math.max(8, Math.round(48 * img.height / img.width));
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const g = cv.getContext('2d'); g.drawImage(img, 0, 0, W, H);
+  const g = cv.getContext('2d', { willReadFrequently: true });   // processzoros vászon: a visszaolvasás nem állítja meg a GPU-t
+  if (flipped) { g.translate(0, H); g.scale(1, -1); }
+  g.drawImage(img, 0, 0, W, H);
   const d = g.getImageData(0, 0, W, H).data, px = [];
   for (let k = 0; k < d.length; k += 4) {
     const r = d[k] / 255, gg = d[k + 1] / 255, b = d[k + 2] / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
@@ -107,13 +111,18 @@ function makeImage(p, i) {
       uFlatCol: { value: new THREE.Vector3(1, 1, 1) }, uFlat: { value: 0 },
     },
   });
-  new THREE.TextureLoader().load(p.image, tex => {
+  // a kép a háttérszálon dekódolva (preload.js ownBitmap, fejjel lefelé, ahogy a WebGL várja): előtte a feltöltésekor (az első
+  // hoveren) és a paletta számolásakor a fő szálon dekódolódott, és akadt
+  ownBitmap(p.image, true).then(im => {
+    const tex = new THREE.Texture(im);
+    tex.flipY = !(typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap);
+    tex.needsUpdate = true;
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
     mat.uniforms.uMap.value = tex;
     mat.uniforms.uImgAspect.value = tex.image.width / tex.image.height;
     mat.uniforms.uTexSize.value.set(tex.image.width, tex.image.height);
-    try { palettes[i] = extractPalette(tex.image); } catch (_) {}
-  });
+    try { palettes[i] = extractPalette(tex.image, !tex.flipY); } catch (_) {}
+  }, () => {});
   const mesh = onLayer(new THREE.Mesh(imageGeo, mat), LAYER_BG);
   mesh.visible = false;                              // csak amíg kinyílik / nyitva van
   return { mesh, mat };

@@ -9,9 +9,9 @@
 // meg (az maga a poszter); ha messze elment, visszaáll az elejére.
 // Vissza: a tartalom elhalványul, a test visszacsukódik a pill helyére (a toronyban az a pill a helyén marad).
 import { PW, PH, S, reduced } from './config.js';
-import { onLayer, LAYER_BG, LAYER_GLASS, U, camera, renderer } from './scene.js';
+import { onLayer, LAYER_BG, LAYER_GLASS, U, camera, renderer, warmExtra } from './scene.js';
 import { cursorHead } from './cursor.js';
-import { loadImage, readyImage } from './preload.js';
+import { bitmapOf, readyBitmap, ownBitmap } from './preload.js';
 import { lbOpen, lbUpdate, lbReset, lbActive } from './lightbox.js';
 import { setWaveFrame, setWaveBoost } from './waves.js';
 import { tr } from './lang.js';
@@ -760,7 +760,7 @@ function drawMq(g, it, q) {
 // betűi nem betűfájlból jönnek (azt bárki letölthetné), hanem egy előre kirajzolt betűkészlet-képből (type.webp, 160 px-es
 // em), a méretek, az alávágás (GPOS kern) és a betűkötések (fi, ft, tt) a js/kurwatype.js-ben. A szöveget egy rejtett
 // <input> fogadja (rákattintva / rákoppintva kap fókuszt), a vásznon a képből rakjuk össze; a hiányzó karakter Nohemiben.
-let ktImg = null;
+let ktImg = null, ktWait = null;
 const TST = { text: '', def: '', focus: false, caret: true, blinkT: 0, input: null, o: null, rect: null };
 const KT_G = KURWA_TYPE.glyphs, KT_K = KURWA_TYPE.kern, KT_L = new Set(KURWA_TYPE.lig);
 function ktRun(text, size) {                     // egy szövegdarab betűi (helyükkel) és szélessége, a megadott betűméretben
@@ -805,7 +805,7 @@ function drawTester(g, it, q) {
   g.fillStyle = `rgba(242,242,242,${TST.focus ? 0.8 : 0.55})`;
   g.fillText(tr({ hu: 'PRÓBÁLD KI · ÍRJ BELE', en: 'TRY IT · TYPE HERE' }), W / 2, it.ls * 1.2 * q);
   if ('letterSpacing' in g) g.letterSpacing = '0px';
-  if (!ktImg || !ktImg.naturalWidth) return;
+  if (!ktImg || !ktImg.width) return;
   // fókuszban, üres mezőnél a mintaszöveg halványan, helyőrzőként látszik (az első leütés lecseréli), a kurzor az elején
   const ph = !TST.text, txt = ph ? TST.def : TST.text;
   g.globalAlpha = ph ? 0.3 : 1;
@@ -835,8 +835,8 @@ function drawTester(g, it, q) {
   }
 }
 function testerInput(o) {
-  if (!ktImg) { ktImg = new Image(); ktImg.decoding = 'async'; ktImg.src = 'assets/projects/kurwa/type.webp'; }
-  ktImg.addEventListener('load', () => { if (TST.o) TST.o.redraw(); }, { once: true });
+  // a betűkészlet-kép (2048 × 1486) a háttérszálon dekódolva (preload.js ownBitmap): az első rajzolás így nem akad
+  if (!ktImg && !ktWait) ktWait = ownBitmap('assets/projects/kurwa/type.webp').then(b => { ktImg = b; if (TST.o) TST.o.redraw(); }, () => { ktWait = null; });
   const el = document.createElement('input');
   el.type = 'text'; el.maxLength = 64; el.autocomplete = 'off'; el.spellcheck = false;
   el.setAttribute('autocapitalize', 'off'); el.setAttribute('autocorrect', 'off'); el.setAttribute('enterkeyhint', 'done');
@@ -928,28 +928,43 @@ function drawDesc(g, it, q, p = 1) {
 function imageDrawer(it, onLoad) {
   return (g, q) => {
     const W = it.imm ? g.canvas.width : it.w * q, H = it.imm ? g.canvas.height : it.h * q, r = it.imm ? 0 : it.radius * q;
-    // a közös gyorsítótárból (preload.js): ha már betöltött (előtöltve, vagy újraépítéskor), azonnal rajzol, nincs üres kocka
+    // a közös gyorsítótárból (preload.js), a háttérszálon dekódolt képből (ImageBitmap): a rajzolás így nem dekódol a fő
+    // szálon (előtte a megnyitáskor minden kép egyszerre dekódolódott, és akadt). Ha már kész (előtöltve hoverre, vagy
+    // újraépítéskor), azonnal rajzol, nincs üres kocka.
     const draw = im => {
+      if (!im || !im.width) { bitmapOf(it.src).then(b => b && b.width && draw(b), () => {}); return; }   // (közben kiesett a gyorsítótárból)
       const sc = Math.max(W / im.width, H / im.height), iw = im.width * sc, ih = im.height * sc;
       g.save(); rrPath(g, 0, 0, W, H, r); g.clip(); g.globalAlpha = it.imm ? 1 : 0.95;
       g.drawImage(im, (W - iw) / 2, (H - ih) / 2, iw, ih);
       g.restore();
       // sötét-e a kép felső és alsó széle (a belső parallaxishoz: a sötét szélű kép nagyítás nélkül tolódhat, a szélén a
       // sötét sor ismétlődik; a világosnál ráhagyás kell, ami a széleket kicsit levágja)
-      try {
-        const hh = Math.max(1, Math.round(H * 0.01)), x0 = Math.round(W * 0.1), ww = Math.max(1, Math.round(W * 0.8));
-        let sum = 0, n = 0;
-        for (const y0 of [0, Math.round(H) - hh]) {
-          const dta = g.getImageData(x0, y0, ww, hh).data;
-          for (let i = 0; i < dta.length; i += 16) { sum += (dta[i] * 0.3 + dta[i + 1] * 0.59 + dta[i + 2] * 0.11) / 255; n++; }
-        }
-        it.darkEdge = n > 0 && sum / n < 0.12;
-      } catch (_) { it.darkEdge = false; }
+      it.darkEdge = darkEdgeOf(im, W, H);
       onLoad();
     };
-    const ready = readyImage(it.src);
-    if (ready) draw(ready); else loadImage(it.src).then(draw, () => {});
+    const ready = readyBitmap(it.src);
+    if (ready) draw(ready); else bitmapOf(it.src).then(draw, () => {});
   };
+}
+// A sötét szél vizsgálata egy kis, processzoros vásznon (ugyanazzal a kivágással, kicsinyítve): előtte a nagy vászonból
+// olvastunk vissza (getImageData), ami a fő szálon azonnal kirajzoltatta (és dekódoltatta) a képet, képenként 10–50 ms.
+let edgeCv = null;
+function darkEdgeOf(im, W, H) {
+  try {
+    const w = 64, h = Math.max(8, Math.round(64 * H / W));
+    const c = edgeCv || (edgeCv = document.createElement('canvas'));
+    c.width = w; c.height = h;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    const sc = Math.max(w / im.width, h / im.height), iw = im.width * sc, ih = im.height * sc;
+    g.clearRect(0, 0, w, h); g.drawImage(im, (w - iw) / 2, (h - ih) / 2, iw, ih);
+    const hh = Math.max(1, Math.round(h * 0.01)), x0 = Math.round(w * 0.1), ww = Math.max(1, Math.round(w * 0.8));
+    let sum = 0, n = 0;
+    for (const y0 of [0, h - hh]) {
+      const d = g.getImageData(x0, y0, ww, hh).data;
+      for (let i = 0; i < d.length; i += 4) { sum += (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255; n++; }
+    }
+    return n > 0 && sum / n < 0.12;
+  } catch (_) { return false; }
 }
 
 /* ---------- Betöltés: helyőrző ---------- */
@@ -1121,6 +1136,24 @@ function textTex(tex) { tex.generateMipmaps = false; tex.minFilter = THREE.Linea
 // homályosak lettek. Az eltolás a sima és az éles között: álló helyzetben is éles marad.
 const LOD_BIAS = -0.6;
 function wordTex(tex) { tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; return tex; }
+// a képek anyagának saját uniformjai (frost, folyékony hover, parallaxis, kivágás; lásd clipped)
+function biasU(asp, fl, rr) {
+  return { b: { value: 0 }, r: { value: new THREE.Vector2() }, tr: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
+    ts: { value: new Array(8).fill(0) }, asp: { value: asp }, fl: { value: fl },
+    px: { value: new THREE.Vector2(1, 0) }, cr: { value: new THREE.Vector4(1, 1, 0, 0) }, rr: { value: rr } };
+}
+// a név hullámzó fényudvara (lásd lent, a 'label' elemnél)
+function waveGlow(gm, wu) {
+  const cb = gm.onBeforeCompile;
+  gm.onBeforeCompile = sh => {
+    cb(sh); Object.assign(sh.uniforms, wu);
+    sh.fragmentShader = 'uniform float uWt, uWw, uWk;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
+      float wv = 0.5 + 0.5 * sin(6.2832 * (uWt / 1.7 - vUv.x * uWw / 240.0) - 1.5708);
+      gl_FragColor.a *= mix(1.0, 0.18 + 0.82 * wv * wv * (3.0 - 2.0 * wv), uWk);`);
+  };
+  gm.customProgramCacheKey = () => 'drumClipWave';
+  return gm;
+}
 function makeItem(it, k) {
   const q = Math.min(4000 / Math.max(it.w, it.h, 1), Math.min(2, window.devicePixelRatio || 1) *
     (it.kind === 'title' || it.kind === 'label' || it.kind === 'sheet' || it.kind === 'num' ? 1.5 : 1));   // a széles leírás kisebb felbontással (kockánként újrarajzolódik)
@@ -1133,10 +1166,7 @@ function makeItem(it, k) {
   o.holder.visible = false;                         // az első frissítés mutatja meg (lásd buildDrum)
   group.add(o.holder);
   // a kép frostja (a ráereszkedő szöveg alatt: mip-eltolás, elmosás sugara)
-  o.bias = { b: { value: 0 }, r: { value: new THREE.Vector2() }, tr: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
-    ts: { value: new Array(8).fill(0) }, asp: { value: it.w / Math.max(1, it.h) }, fl: { value: it.video ? 1 : 0 },
-    px: { value: new THREE.Vector2(1, 0) }, cr: { value: new THREE.Vector4(1, 1, 0, 0) },
-    rr: { value: it.imm ? new THREE.Vector3(it.w, it.h, it.radius) : new THREE.Vector3(0, 0, 0) } };
+  o.bias = biasU(it.w / Math.max(1, it.h), it.video ? 1 : 0, it.imm ? new THREE.Vector3(it.w, it.h, it.radius) : new THREE.Vector3(0, 0, 0));
   const add = (mat, z, order, geom) => {
     if (!it.flat) clipped(mat, it.kind === 'img' ? o.bias : null, mat.userData.lod);   // a kivezetés szavai a testen kívül vannak: azokat nem vágjuk
     const m = onLayer(new THREE.Mesh(geom || o.geo, mat), LAYER_BG); m.position.z = z; m.renderOrder = order; m.frustumCulled = false;
@@ -1539,14 +1569,8 @@ function makeItem(it, k) {
       // hullámzó fény (Patrik: „a felizzó neve hullámban pulzáljon … átmenetesen”): a fényudvar erőssége a név mentén
       // lágy, balról jobbra futó hullám (240 px hullámhossz, 1,7 s-os ütem), így a betűk egymás után, átmenettel
       // izzanak fel és halványulnak le; a hover kezdetén a bal szélről indul (uWt: a hover óta eltelt idő)
-      const wu = { uWt: { value: 0 }, uWw: { value: it.w }, uWk: { value: 1 } }, cb = gm.onBeforeCompile;
-      gm.onBeforeCompile = sh => {
-        cb(sh); Object.assign(sh.uniforms, wu);
-        sh.fragmentShader = 'uniform float uWt, uWw, uWk;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
-          float wv = 0.5 + 0.5 * sin(6.2832 * (uWt / 1.7 - vUv.x * uWw / 240.0) - 1.5708);
-          gl_FragColor.a *= mix(1.0, 0.18 + 0.82 * wv * wv * (3.0 - 2.0 * wv), uWk);`);
-      };
-      gm.customProgramCacheKey = () => 'drumClipWave';
+      const wu = { uWt: { value: 0 }, uWw: { value: it.w }, uWk: { value: 1 } };
+      waveGlow(gm, wu);
       o.waveU = wu;
       const m = onLayer(new THREE.Mesh(o.geo, gm), LAYER_BG); m.position.z = 0.001; m.renderOrder = 2; m.frustumCulled = false;
       o.holder.add(m); o.glowMat = gm; o.texs.push(gtex);
@@ -1555,6 +1579,11 @@ function makeItem(it, k) {
   return o;
 }
 
+// a projekt színe a testben: a pill hover-képének shadere, a test körvonalára vágva, áttetszően (lásd buildDrum)
+const TINT_FS = pillImageFS.replace('uniform sampler2D uMap;', 'uniform sampler2D uMap;\n  uniform vec4 uClip;\n  uniform float uClipR;\n  uniform float uAlpha;')
+  .replace('gl_FragColor = vec4(col, mask);', `vec2 cq = abs(gl_FragCoord.xy - uClip.xy) - uClip.zw + uClipR;
+    float csd = length(max(cq, 0.0)) + min(max(cq.x, cq.y), 0.0) - uClipR;
+    gl_FragColor = vec4(col, mask * uAlpha * clamp(0.5 - csd, 0.0, 1.0));   // átlátszóság (nem sötétítés): mögötte a hullámok látszanak`);
 export function buildDrum(grp, layout, k, opts) {
   disposeDrum();
   group = grp; DL = layout; kk = k; st = opts.pillStart || null; stC = opts.closeTo || null;
@@ -1592,11 +1621,7 @@ export function buildDrum(grp, layout, k, opts) {
     const un = Object.assign({}, src, {               // a kép (és a betöltéskor beállított mérete) közös a pillével
       uReveal: { value: 0 }, uAspect: { value: 1 }, uDim: { value: 0.9 }, uTime: { value: 0 }, uClip: clipU.uClip, uClipR: clipU.uClipR,
       uAlpha: { value: 1 }, uFlat: { value: 0 }, uFlatCol: { value: new THREE.Vector3().fromArray(opts.img.col || [1, 1, 1]) } });
-    const fs = pillImageFS.replace('uniform sampler2D uMap;', 'uniform sampler2D uMap;\n  uniform vec4 uClip;\n  uniform float uClipR;\n  uniform float uAlpha;')
-      .replace('gl_FragColor = vec4(col, mask);', `vec2 cq = abs(gl_FragCoord.xy - uClip.xy) - uClip.zw + uClipR;
-    float csd = length(max(cq, 0.0)) + min(max(cq.x, cq.y), 0.0) - uClipR;
-    gl_FragColor = vec4(col, mask * uAlpha * clamp(0.5 - csd, 0.0, 1.0));   // átlátszóság (nem sötétítés): mögötte a hullámok látszanak`);
-    const tm = new THREE.ShaderMaterial({ vertexShader: pillImageVS, fragmentShader: fs, uniforms: un, transparent: true, depthWrite: false });
+    const tm = new THREE.ShaderMaterial({ vertexShader: pillImageVS, fragmentShader: TINT_FS, uniforms: un, transparent: true, depthWrite: false });
     const mesh = onLayer(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), tm), LAYER_BG);
     mesh.frustumCulled = false; mesh.renderOrder = 0; mesh.visible = false;
     group.add(mesh);
@@ -2155,4 +2180,32 @@ export function disposeDrum() {
   setWaveFrame(null); setWaveBoost(1);
   if (TST.input) { TST.input.blur(); TST.input.remove(); }
   TST.input = TST.o = TST.rect = null; TST.focus = false;
+}
+
+/* ---------- Előmelegítés (js/warmup.js) ---------- */
+// A projekt-oldal anyagaiból egy-egy mintapéldány (ugyanazokkal a függvényekkel összerakva, mint a valódiak): a programjuk
+// a betöltő alatt lefordul, és mivel ezek sosem dobódnak el, bezáráskor sem törlődik. Előtte a megnyitáskor, görgetés
+// közben (az első kép, videó, név, szöveg) és minden újranyitáskor újra fordult, és ilyenkor akadt. Új anyagfajtánál ide is
+// fel kell venni (a böngészős profil a ?perf mérővel mutatja, ha valami később fordul).
+{
+  const tx = new THREE.Texture(), pg = new THREE.PlaneGeometry(1, 1);
+  const wg = new THREE.BufferGeometry();          // a szavak lapjai: csúcsszín RGBA-val (mint a layoutWords-ben)
+  wg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12), 3));
+  wg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(8), 2));
+  wg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(16), 4));
+  const basic = o => new THREE.MeshBasicMaterial(Object.assign({ map: tx, transparent: true, depthWrite: false }, o));
+  const vt = new THREE.VideoTexture(document.createElement('video'));
+  const mats = [
+    clipped(basic(), biasU(1, 0, new THREE.Vector3())),                              // kép
+    clipped(basic({ map: vt, alphaMap: tx }), biasU(1, 1, new THREE.Vector3())),       // videó (alfa-maszkkal)
+    clipped(basic(), null),                                                          // cím, név, szöveg, próbamező
+    clipped(basic(), null, LOD_BIAS),                                                // névszalag
+    basic(),                                                                         // a kivezetés szavai (vágás nélkül)
+    waveGlow(clipped(basic({ blending: THREE.AdditiveBlending, opacity: 0 }), null), { uWt: { value: 0 }, uWw: { value: 1 }, uWk: { value: 1 } }),   // a név fényudvara
+    new THREE.ShaderMaterial({ vertexShader: pillImageVS, fragmentShader: TINT_FS, transparent: true, depthWrite: false }),   // a projekt színe
+    new THREE.ShaderMaterial({ vertexShader: phVS, fragmentShader: phFS, transparent: true, depthWrite: false }),              // helyőrző
+  ];
+  warmExtra.push(...mats.map(m => new THREE.Mesh(pg, m)));
+  // a széthúzott / betűnkénti szöveg lapjai (csúcsszínnel, mip-eltolással)
+  warmExtra.push(new THREE.Mesh(wg, clipped(basic({ vertexColors: true }), null, LOD_BIAS)));
 }

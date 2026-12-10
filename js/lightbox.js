@@ -5,8 +5,8 @@
 // WebGL-ben, nem DOM-ban: így a saját kurzor (6-os réteg) továbbra is legfelül marad. A kész kép (a lejátszó üvegéig)
 // minden kockában egy mipmapes textúrába kerül (copyFramebufferToTexture), ebből kétlépcsős (vízszintes, függőleges)
 // elmosás készül negyed felbontáson, ezt rajzoljuk a képernyőre, rá a nagy képet (scene.js: overlay.render).
-import { renderer, overlay } from './scene.js';
-import { loadImage, readyImage } from './preload.js';
+import { renderer, overlay, warmExtra } from './scene.js';
+import { ownBitmap } from './preload.js';
 
 const FONT = "'Nohemi', Archivo, 'Helvetica Neue', Arial, sans-serif";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -65,6 +65,8 @@ const nameM = new THREE.ShaderMaterial({ vertexShader: imgVS, fragmentShader: im
 const nameCv = document.createElement('canvas'), nameTex = new THREE.CanvasTexture(nameCv);
 nameTex.minFilter = THREE.LinearFilter; nameTex.generateMipmaps = false;
 nameM.uniforms.uMap.value = nameTex;
+// előmelegítés (js/warmup.js): a nagyítás anyagai is a betöltő alatt fordulnak (különben az első nagyításkor akadt)
+warmExtra.push(...[blurM, compM, imgM, nameM].map(m => new THREE.Mesh(quad.geometry, m)));
 
 // állapot: o a drum.js eleme (o.scr: a kártya mostani helye a képernyőn, CSS px), x: 0 (a helyén) … 1 (nagyban), rugóval
 let o = null, x = 0, v = 0, goal = 0, tex = null, ownTex = false, aspect = 1, srcAsp = 1, srcKind = 'card', natW = 0, nameW = 0, nameH = 0, video = null, wasLoop = false;
@@ -86,15 +88,16 @@ export function lbOpen(item) {
     const pr = video.play(); if (pr && pr.catch) pr.catch(() => {});
     tex = o.texs[0]; ownTex = false; imgM.uniforms.uFlip.value = 1; srcKind = 'video';
     if (video.videoWidth) { aspect = video.videoWidth / video.videoHeight; natW = video.videoWidth; }
-  } else {                                                // kép: a teljes felbontású forrás (a gyorsítótárból); addig a kártya vászna
+  } else {                                                // kép: a teljes felbontású forrás; addig (néhány kockáig) a kártya vászna
+    // A forrás a háttérszálon dekódolódik (preload.js ownBitmap): előtte a nagy kép feltöltésekor a böngésző a fő szálon
+    // dekódolta újra, és a nagyítás eleje megakadt. Amíg elkészül, a kártya vászna látszik (a kép ilyenkor még kártyányi).
     imgM.uniforms.uFlip.value = 0;
-    const im = readyImage(it.src);
-    if (im) useImage(im);
-    else {
-      tex = o.texs[0]; ownTex = false;
-      const want = o;
-      loadImage(it.src).then(img => { if (o === want) useImage(img); }, () => {});
-    }
+    tex = o.texs[0]; ownTex = false;
+    const want = o;
+    ownBitmap(it.src, true).then(b => {
+      if (o === want && goal === 1) useImage(b);
+      else if (b && b.close) b.close();
+    }, () => {});
   }
   imgM.uniforms.uMap.value = tex;
   // a fajta neve a nagy kép alatt
@@ -114,12 +117,22 @@ export function lbOpen(item) {
   nameW /= q; nameH /= q;
   document.body.classList.add('lb-open'); document.body.classList.remove('lb-out');
 }
+// im: ImageBitmap (már fejjel lefelé dekódolva, ahogy a WebGL várja: flipY nélkül tölthető fel), vagy tartalékként <img>
 function useImage(im) {
-  if (ownTex && tex) tex.dispose();
+  dropTex();
   tex = new THREE.Texture(im); tex.needsUpdate = true; ownTex = true;
+  tex.flipY = !(typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap);
   tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-  aspect = srcAsp = im.naturalWidth / im.naturalHeight; natW = im.naturalWidth; srcKind = 'image';
+  const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+  aspect = srcAsp = w / h; natW = w; srcKind = 'image';
   imgM.uniforms.uMap.value = tex;
+}
+// a saját textúra (és a dekódolt kép) eldobása
+function dropTex() {
+  if (!ownTex || !tex) return;
+  const im = tex.image;
+  tex.dispose();
+  if (im && im.close) im.close();
 }
 export function lbClose() {
   if (!o || goal === 0) return;
@@ -133,7 +146,7 @@ function lbFinish() {
   o.lbHide = false;
   overlay.hold = false;
   if (video) { video.loop = wasLoop; video = null; }
-  if (ownTex && tex) tex.dispose();
+  dropTex();
   tex = null; ownTex = false; o = null; x = 0; v = 0; goal = 0;
   imgM.uniforms.uMap.value = null;
 }
