@@ -5,11 +5,22 @@ import { LOGO_PATHS } from './config.js';
 
 const logoSvg = document.getElementById('logoTop');
 logoSvg.setAttribute('viewBox', '-4 -4 343 164');
+// Nyugalomban (nincs zene / némítva) a sima útvonalakat rajzoljuk (lgPlain), vágómaszk nélkül: a szárak mozgatásához
+// a logó vágómaszkokból van összerakva, és ezek határán (a fix felső rész és a szárak találkozásánál) vékony varrat-csík
+// látszott a logó tetején (Patrik: „pixelesnek látom, pedig svg-ből áll”). A vágott változat (lgAnim) csak akkor
+// látszik, amikor valamelyik szár tényleg rövidebb.
+// A projekt-oldalon a logó mögött lágy, sötét udvar van (lgHalo, sugárirányú átmenet), hogy világos kép fölött is
+// olvasható legyen. Előtte CSS drop-shadow szűrő volt, de a szűrős elemet a Safari sokszor alacsony felbontásban
+// rajzolja ki, és telefonon pixeles lett tőle a logó.
 logoSvg.innerHTML = '<defs><g id="lgMp">' + LOGO_PATHS.map(d => '<path d="' + d + '"/>').join('') + '</g>' +
+  '<radialGradient id="lgHaloG"><stop offset="0" stop-color="#000" stop-opacity="0.42"/>' +
+  '<stop offset="0.55" stop-color="#000" stop-opacity="0.26"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>' +
   '<clipPath id="lgFixed"><rect id="lgCut"/></clipPath><clipPath id="lgBelow"><rect id="lgBel"/></clipPath>' +
   [1, 2, 3, 4].map(i => '<clipPath id="lgC' + i + '"><polygon id="lgS' + i + '"/></clipPath>').join('') + '</defs>' +
+  '<ellipse class="lg-halo" cx="167.5" cy="83" rx="255" ry="150" fill="url(#lgHaloG)"/>' +
+  '<use id="lgPlain" href="#lgMp"/><g id="lgAnim" style="display:none">' +
   '<use href="#lgMp" clip-path="url(#lgFixed)"/><g clip-path="url(#lgBelow)">' +
-  [1, 2, 3, 4].map(i => '<g id="lgB' + i + '"><use href="#lgMp" clip-path="url(#lgC' + i + ')"/></g>').join('') + '</g>';
+  [1, 2, 3, 4].map(i => '<g id="lgB' + i + '"><use href="#lgMp" clip-path="url(#lgC' + i + ')"/></g>').join('') + '</g></g>';
 export const updateLogo = (() => {
   const BASE = 93.28, YMIN = 35.8, YCUT = 20, K = 0.578, HMAX = BASE - YMIN;
   const gap = (x0, y0) => y => x0 - K * (y - y0);
@@ -27,6 +38,8 @@ export const updateLogo = (() => {
   $('lgS4').setAttribute('points', pts([[g3(s0), s0], [RR, s0], [RR, B], [g3(B), B]]));
   const V_LEAD = 113.6 - BASE, H3MAX = HMAX + V_LEAD;     // a V hegye mindig a leghosszabb marad
   const bars = [1, 2, 3, 4].map(i => $('lgB' + i));
+  const plain = $('lgPlain'), anim = $('lgAnim');
+  let moving = false;
   const move = (i, h) => bars[i].setAttribute('transform', 'translate(' + (K * h).toFixed(3) + ' ' + (-h).toFixed(3) + ')');
   const bands = [[30, 160], [160, 2200], [30, 11000], [2200, 11000]];
   const peak = [0.3, 0.3, 0.3, 0.3], lvl = [1, 1, 1, 1], FLOOR = [0.12, 0.08, 0.08, 0.04];
@@ -44,7 +57,11 @@ export const updateLogo = (() => {
       lvl[i] += (target - lvl[i]) * (target > lvl[i] ? 0.55 : (active ? 0.12 : 0.08));
     }
     const h = [0, 1, 3].map(i => (1 - lvl[i]) * HMAX);
+    const h3 = Math.min((1 - lvl[2]) * H3MAX, Math.min(...h) + V_LEAD);
+    const mv = Math.max(h[0], h[1], h[2], h3) > 0.05;      // (viewBox-egység; ~0,01 px)
+    if (mv !== moving) { moving = mv; plain.style.display = mv ? 'none' : ''; anim.style.display = mv ? '' : 'none'; }
+    if (!mv) return;
     move(0, h[0]); move(1, h[1]); move(3, h[2]);
-    move(2, Math.min((1 - lvl[2]) * H3MAX, Math.min(...h) + V_LEAD));
+    move(2, h3);
   };
 })();

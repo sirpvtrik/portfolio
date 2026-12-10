@@ -1575,8 +1575,10 @@ export function buildDrum(grp, layout, k, opts) {
   holder.add(glass, back);
   // a végső méret: a teljes képernyő (10 px-en belül), az előlap perspektívájával visszaszorozva. A sarok íve 50 px
   // (Figma 261-133): ehhez a test kicsinyítve (sc1) nyúlik szét, így a sarokgombok (26 px-re a széltől) koncentrikusan
-  // ülnek az íven
-  const fz = faceZ(depth01, th), cz = camera.position.z, pf = (cz - fz) / cz, inset = 10, Rpx = 50;
+  // ülnek az íven. Telefonon a képernyő széléig ér (Patrik: „a megnyitott projekt pill lehetne szélesebb, jobban kitölthetné
+  // a képernyőt, talán teljesen is”): a 10 px-es fekete keret ott „telefon a telefonban” hatású volt; a lekerekített sarkát
+  // a kijelző saját íve nagyrészt eltakarja
+  const fz = faceZ(depth01, th), cz = camera.position.z, pf = (cz - fz) / cz, inset = DL.vw <= 720 ? 0 : 10, Rpx = 50;
   const sc1 = Rpx * k * pf / (PH / 2);
   body = { holder, geo, mat, bmat, base: geo.attributes.position.array.slice(), dx: -1, dy: -1, sc: 1, sc1, pf, fz, cz, inset, Rpx,
     dxF: Math.max(0, (DL.vw / 2 - inset) * k * pf / sc1 - PW / 2), dyF: Math.max(0, (DL.vh / 2 - inset) * k * pf / sc1 - PH / 2) };
