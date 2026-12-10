@@ -573,6 +573,9 @@ export function drumLayout(o) {
     else if (g && g.strip) { if (STRIP_FLOW) g.strip.forEach((q, j) => { if (j) gap(Gi); big(q); }); else strip(g.strip); }
     else if (g && g.immerse && !g.video) immerse(g);
     else if (g && g.marquee) marquee(Array.isArray(g.marquee) ? g.marquee : gallery.filter(q => q && q.name).map(q => q.name));
+    // képek egy sorban, egymást bevárva (Water plakátjai; Patrik: „egymás mellett legyenek, várják be egymást, mint ahogy
+    // korábban csináltuk”): mint a telefonképernyős sor (phoneRow), gépen; telefonon egyenként, középen
+    else if (g && g.wait) { if (!mob) phoneRow(g.wait); else g.wait.forEach((q, j) => { if (j) gap(Gi); big(q); }); }
     else if (g && (g.row || g.stagger)) {
       if (!mob) { if (g.row) row(g.row); else stagger(g.stagger); }
       else (g.row || g.stagger).forEach((q, j) => { if (j) gap(prevText ? Gt : Gi); big(q); });   // telefonon egymás alatt, középen

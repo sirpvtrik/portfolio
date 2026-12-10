@@ -19,6 +19,8 @@ export const PROJECTS = [
         // rendszerezett, digitalizált betűk, jobbra az eredeti fotók
         { src: 'assets/projects/water/abc-rendszerezett.webp', compare: 'assets/projects/water/abc-eredeti.webp', aspect: 1920 / 1080,
           labels: [{ hu: 'Rendszerezett', en: 'Arranged' }, { hu: 'Eredeti fotók', en: 'Original photos' }] },
+        // az ábécé betűnként (Patrik GIF-je, 26 kocka × 0,15 s, ismétlődő MP4-ként; a poszter az első kockája, az A)
+        { src: 'assets/projects/water/abc-a.webp', video: 'assets/projects/water/abc.mp4', loop: true, aspect: 1920 / 1080 },
       ],
       gallery: [],
     } },
