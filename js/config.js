@@ -65,21 +65,21 @@ export const PROJECTS = [
       // (a belemerülés és a fajtanevek szalagja kikerült: Patrik: „feleslegesnek érzem … nagyon lassan gördül, és amúgy is a
       // képek alá van írva”, „pixeles a felnagyított kép”)
       full: ['assets/projects/zsebkonyv/hasznalat.webp'],
-      // galéria: kép, vagy { src, video, loop }: ismétlődő animáció (Patrik GIF-jei MP4-ként), ami lejátszódik, amíg a
-      // képernyőn van; a galéria nem áll meg miatta. Soronként egy animáció (Patrik: „soronként 1 animacio legyen”):
-      // gépen soronként 3 kép, az animáció helye soronként változik (bal, közép, jobb, közép). Az Amnesia sima kép
+      // galéria: kép, vagy { src, video, loop }: ismétlődő animáció (Patrik MP4-jei, 1052 × 1500), ami lejátszódik, amíg a
+      // képernyőn van; a galéria nem áll meg miatta. Soronként egy animáció, mindig a középső (Patrik: „soronként 1
+      // animacio legyen”, „legyen mindig a középső animált”): gépen soronként 3 kép. Az Amnesia sima kép
       // (Patrik: „az amnesiashoz nem kell gif ott sima kép lesz”).
       // name: a fajta neve, a kép alatt jelenik meg (Patrik táblája szerint)
       gallery: [
-        { src: 'assets/projects/zsebkonyv/poszterek-05.webp', video: 'assets/projects/zsebkonyv/poszterek-05.mp4', loop: true, name: 'Lavender' },   // a RAR 39-ese ugyanez a kép
         { src: 'assets/projects/zsebkonyv/poszterek-30.webp', name: 'Deathstar' },
+        { src: 'assets/projects/zsebkonyv/poszterek-05.webp', video: 'assets/projects/zsebkonyv/poszterek-05.mp4', loop: true, name: 'Lavender' },   // a RAR 39-ese ugyanez a kép
         { src: 'assets/projects/zsebkonyv/poszterek-15.webp', name: 'Blue Dream' },
         { src: 'assets/projects/zsebkonyv/poszterek-16.webp', name: 'Runtz' },
         { src: 'assets/projects/zsebkonyv/poszterek-08.webp', video: 'assets/projects/zsebkonyv/poszterek-08.mp4', loop: true, name: 'Permanent Marker' },
         { src: 'assets/projects/zsebkonyv/poszterek-17.webp', name: 'AK-47' },
         { src: 'assets/projects/zsebkonyv/poszterek-19.webp', name: 'Amnesia' },
-        { src: 'assets/projects/zsebkonyv/poszterek-32.webp', name: 'Cat Piss' },
         { src: 'assets/projects/zsebkonyv/poszterek-12.webp', video: 'assets/projects/zsebkonyv/poszterek-12.mp4', loop: true, name: 'Alien Rock Candy' },
+        { src: 'assets/projects/zsebkonyv/poszterek-32.webp', name: 'Cat Piss' },
         { src: 'assets/projects/zsebkonyv/poszterek-34.webp', name: 'Guava' },
         { src: 'assets/projects/zsebkonyv/poszterek-purple-dragon.webp', video: 'assets/projects/zsebkonyv/poszterek-purple-dragon.mp4', loop: true, name: 'Purple Dragon' },   // Patrik később küldte: az utolsó sorba
         { src: 'assets/projects/zsebkonyv/poszterek-35.webp', name: 'Sour Diesel' },
