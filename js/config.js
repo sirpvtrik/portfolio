@@ -7,10 +7,10 @@ export const PROJECTS = [
   // kategóriánként egymás alatt (Patrik: így nem kell kategória-szűrő, egyben látszik, ami összetartozik)
   { id: 'P01', name: 'Water',           cat: 'Font',  meta: '', image: 'assets/projects/water/cover.webp', focus: [0.52, 0.5],
     palette: [[0.74, 0.76, 0.79], [0.56, 0.58, 0.61], [0.42, 0.43, 0.46]],   // szürkés alufólia (Patrik)
-    detail: {   // a szövegek vázlatok (a Behance-képaláírásból és a régi teszt-szövegből), Patrik még nem hagyta jóvá őket
+    detail: {   // Patrik szövege (a Behance-en ez áll fent; „legyen egyelőre ez a szöveg”)
       label: { hu: 'Betűtípus', en: 'Typeface' },
-      intro: { hu: 'Víz témájú betűk alufóliából. Minden betűt külön, felülről fotóztam, utána digitalizáltam, és egységes méretre igazítottam.',
-               en: 'Water-themed letters made of aluminium foil. I photographed each letter individually from above, then digitized them and adjusted them to a consistent size.' },
+      intro: { hu: 'Az Everything is type projekt keretében az angol ABC-t alufóliából formáltam meg, amely tökéletesen tükrözi a techno világának csillogó, futurisztikus esztétikáját. A betűkészlet a Water nevet kapta, utalva az alufólia fényjátékára és a techno kultúrában betöltött szerepére, ahol a víz gyakran fontosabb, mint az alkohol. Az alkotásomat a cyber sigilism stílus ihlette, és minden betűt kézzel formáltam meg.',
+               en: 'As part of the Everything is type project, I crafted the English alphabet from aluminum foil, reflecting the shimmering, futuristic aesthetics of the techno world. The typeface was named Water, referencing the play of light on the foil and its connection to techno culture, where water often takes precedence over alcohol. My work was inspired by the cyber sigilism style, and each letter was meticulously shaped by hand.' },
       text: '',
       // előtte / utána (Patrik: a Behance-en csúszkával; itt üvegcsúszka vagy kaparás, lásd drum.js CMP_HEAD): balra a
       // rendszerezett, digitalizált betűk, jobbra az eredeti fotók
