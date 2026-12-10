@@ -115,8 +115,7 @@ const kOf = s => {
   const x = Math.max(0, s), yn = 30 - 15.4 * Math.pow(x / SEP, 2);
   return Math.max(0.5, 4 * (Math.sqrt(Math.max(0, yn) ** 2 + (x / 2) ** 2) - 30));
 };
-const mixC = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
-const LIGHT = [242, 242, 242], DARK = [1, 1, 1];
+const LIGHT = [242, 242, 242];
 
 export function lgUpdate(dt) {
   // rugók: a bal kör csepp-szerűen kicsit túllendül; a fehér folyadék lassabban, lágyan folyik át
@@ -143,14 +142,15 @@ export function lgUpdate(dt) {
 
   // feliratok: mindegyik a saját körében; az aktív csukva is látszik, a másik csak nyitva
   const enOff = sep, l = lang();
-  [['hu', 0, wR], ['en', enOff, wL]].forEach(([k, off, wk]) => {
+  [['hu', 0], ['en', enOff]].forEach(([k, off]) => {
     const el = k === l ? tFront : tOther, key = k === l ? 'front' : 'other';
     el.textContent = k.toUpperCase();
     el.style.transform = at(off);
     const want = k === l ? 1 : sst(0.45, 0.9, open);
     labA[key] += (want - labA[key]) * (1 - Math.exp(-(want < labA[key] ? 30 : 14) * dt));
-    const dk = Math.min(1, wk * knobA * 1.15);                         // a fehéren sötét a betű
-    el.style.color = `rgba(${mixC(LIGHT, DARK, dk).join(',')},${labA[key].toFixed(3)})`;
+    // a fehéren sötét a betű: ezt a difference keverés adja (css), a betű maga mindig világos; így a világos kép fölött is
+    // sötétre fordul (Patrik: a HU gombon nem volt keverés, világos kép fölött nem látszott)
+    el.style.color = `rgba(${LIGHT.join(',')},${labA[key].toFixed(3)})`;
     btn[k].style.transform = at(off);
     btn[k].style.pointerEvents = k === 'hu' || open > 0.6 ? 'auto' : 'none';   // csukva csak a sarokkör kattintható (az nyit)
   });

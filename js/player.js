@@ -51,7 +51,9 @@ export function showPart(p, target, dt, closing = false) {
   if (closing) target = sst(0.92, 1, target);
   p.v += (target - p.v) * (1 - Math.exp(-(closing && target < p.v ? 45 : 16) * dt));
   if (target === 0 && p.v < 0.01) p.v = 0;
-  p.el.style.opacity = p.v.toFixed(3);
+  // teljesen látszva nincs inline átlátszóság: a 0,999 is külön réteget képez, és az elvágja a difference keverést
+  // (a feliratok, ikonok világos kép fölött ettől maradtak fehérek)
+  p.el.style.opacity = p.v > 0.995 ? '' : p.v.toFixed(3);
   p.el.style.visibility = p.v > 0.02 ? 'visible' : 'hidden';
 }
 const part = el => { el.style.opacity = 0; el.style.visibility = 'hidden'; return { el, v: 0 }; };
