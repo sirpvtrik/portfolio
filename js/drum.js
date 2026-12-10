@@ -1123,7 +1123,8 @@ function clipped(mat, bias, lod) {
 // összenyomva látszik), színenként kicsit másképp (diszperzió), hajszálvékony, a fény felől erősebb fényes éllel.
 // uCm:  x mód, y a pálca közepe (uv x), z a pálca két vége (uv x), w a hajlás (és a pihenő gomb) magassága (uv y)
 // uCm2: x (kaparásnál a perem-sáv alapja, px), y a pálca fél-szélessége (px), z az üveg láthatósága, w (nem használt)
-// uCm3: a kurzorból kinövő gomb: x, y (uv), sugara (px); w a pálca közepén pihenő gomb sugara (px). Gépen a kép fölé érve
+// uCm3: a kurzorból kinövő gomb: x, y (uv), sugara (px); w a pálca közepén pihenő gomb sugara (px). uCm4: a gomb két
+//   fél-tengelye (px): a kép széléhez érve nekinyomódik, a szél felé lelapul, a másik irányban kicsit megnyúlik. Gépen a kép fölé érve
 //   a kurzor helyén, a kurzor méretéből nő ki a gomb (mintha a kurzor alakulna át; Patrik), a pihenő gomb közben a
 //   pálcába húzódik, és a pálca közepe a kurzor-gombhoz folyik; lelépve fordítva
 // uSz: a kép mérete (px)
@@ -1132,7 +1133,7 @@ function clipped(mat, bias, lod) {
 const CMP_TN = 32;                                // a kaparás nyomának legfeljebb ennyi pontja van
 const CMP_HEAD = `#define CMP_TN ${CMP_TN}
 uniform sampler2D uMapB, uLab;
-uniform vec4 uCm, uCm2, uCm3, uTb;
+uniform vec4 uCm, uCm2, uCm3, uCm4, uTb;
 uniform vec2 uLabR;
 uniform vec4 uTp[CMP_TN + 1];
 uniform float uTn;
@@ -1141,17 +1142,22 @@ float cmpD(float y) {                       // a pálca x-e (px) az y magasságb
   float t = (y - uCm.w * uSz.y) / (uSz.y * 0.42);
   return mix(uCm.z, uCm.y, exp(-t * t)) * uSz.x;
 }
+// ellipszis SDF-je (közelítés, px): a kép széléhez nyomódó gomb (uCm4: a két fél-tengelye)
+float cmpE(vec2 p, vec2 r) {
+  float k0 = length(p / r), k1 = length(p / (r * r));
+  return k1 > 1e-5 ? k0 * (k0 - 1.0) / k1 : -min(r.x, r.y);
+}
 float cmpSmin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
 float cmpG(vec2 p) {                        // a csúszka üvegének SDF-je (px; negatív belül): a pálca és a két gomb lágy uniója
   float d = cmpD(p.y), sl = (cmpD(p.y + 1.0) - cmpD(p.y - 1.0)) * 0.5;
   float g = (abs(p.x - d) - uCm2.y) / sqrt(1.0 + sl * sl);
   if (uCm3.w > 0.3) g = cmpSmin(g, length(p - uCm.yw * uSz) - uCm3.w, uCm3.w * 0.9);
-  if (uCm3.z > 0.3) g = cmpSmin(g, length(p - uCm3.xy * uSz) - uCm3.z, uCm3.z * 0.9);
+  if (uCm3.z > 0.3) g = cmpSmin(g, cmpE(p - uCm3.xy * uSz, uCm4.xy), uCm3.z * 0.9);
   return g;
 }
-// egy gomb súlya a p pontban (1 = a gomb belseje, 0 = a pálca): a lencse és a nyilak ehhez igazodnak
-float cmpW(vec2 p, vec2 k, float r, float dS) {
-  return r > 0.3 ? clamp(0.5 - 0.5 * (length(p - k) - r - abs(p.x - dS) + uCm2.y) / (r * 0.9), 0.0, 1.0) : 0.0;
+// egy gomb súlya a p pontban (1 = a gomb belseje, 0 = a pálca): a lencse és a nyilak ehhez igazodnak; dk: a gomb SDF-je
+float cmpW(float dk, float r, float px) {
+  return r > 0.3 ? clamp(0.5 - 0.5 * (dk - px + uCm2.y) / (r * 0.9), 0.0, 1.0) : 0.0;
 }
 // a kaparás nyoma: pontok sora (a vonások), a szomszédok között kapszulák, a sugaruk a ponttól a pontig változik; SDF (px)
 // és a kifelé mutató normál. Egy vonáson belül sima unió (a kapszulák a közös pontjukban egymásba illenek), a vonások
@@ -1198,8 +1204,9 @@ const CMP_FRAG = `
             g = cmpG(P); dS = cmpD(P.y);
             n = vec2(cmpG(P + vec2(1.0, 0.0)) - cmpG(P - vec2(1.0, 0.0)), cmpG(P + vec2(0.0, 1.0)) - cmpG(P - vec2(0.0, 1.0)));
             vec2 K1 = uCm.yw * uSz, K2 = uCm3.xy * uSz;
-            float w1 = cmpW(P, K1, uCm3.w, dS), w2 = cmpW(P, K2, uCm3.z, dS);
-            if (w2 >= w1) { wk = w2; KC = K2; kr = uCm3.z; } else { wk = w1; KC = K1; kr = uCm3.w; }
+            float px = abs(P.x - dS);
+            float w1 = cmpW(length(P - K1) - uCm3.w, uCm3.w, px), w2 = cmpW(cmpE(P - K2, uCm4.xy), uCm3.z, px);
+            if (w2 >= w1) { wk = w2; KC = K2; kr = uCm4.x; } else { wk = w1; KC = K1; kr = uCm3.w; }
           } else g = cmpT(P, n);                     // kaparás: a nyom
           n = length(n) > 1e-6 ? normalize(n) : vec2(0.0);
           // a pálca közepén a normál megfordul: a fény és a lencse ott ugrott (a közepén vonal látszott); a pálca gerince felé
@@ -1261,7 +1268,7 @@ const CMP_FRAG = `
 
 const CMP_R = 0.135, CMP_HOLD = 0.15, CMP_LIFE = 1.65;   // a kaparás nyoma: sugár (a kép magasságához), kitartás, élettartam (s)
 const cmpUniforms = (texB, w, h, R, texL) => ({ uMapB: { value: texB }, uLab: { value: texL || texB }, uLabR: { value: new THREE.Vector2(1, 0) }, uCm: { value: new THREE.Vector4(0, 0.5, 0.5, 0.5) },
-  uCm2: { value: new THREE.Vector4(1, R * 0.28, 1, 1) }, uCm3: { value: new THREE.Vector4(0.5, 0.5, 0, R) }, uSz: { value: new THREE.Vector2(w, h) },
+  uCm2: { value: new THREE.Vector4(1, R * 0.28, 1, 1) }, uCm3: { value: new THREE.Vector4(0.5, 0.5, 0, R) }, uCm4: { value: new THREE.Vector4(R, R, 0, 0) }, uSz: { value: new THREE.Vector2(w, h) },
   uTp: { value: Array.from({ length: CMP_TN + 1 }, () => new THREE.Vector4()) }, uTn: { value: 0 },
   uTb: { value: new THREE.Vector4(0, 0, -1, -1) } });
 // Kockánként (az összehasonlító kép): over / tx, ty: a kurzor a kép fölött (uv, y felfelé); near: a kép a képernyő közepén áll
@@ -1292,11 +1299,11 @@ function cmpFrame(o, over, tx, ty, dt, near, curR) {
       const p = c.sweep / 2.6;
       if (p >= 1) c.sweep = -1; else td = 0.5 + 0.27 * Math.sin(p * Math.PI * 2) * Math.sqrt(1 - p);
     }
-    // a gomb a képen belül marad (mk, mky); a pálca viszont a kép széléig, kicsit azon túl is elmegy, így az egyik kép
-    // teljesen látszik (Patrik: „nem tudom az oldalához húzni”; előtte a gombbal együtt a széltől ~1,1 gombsugárnyira
-    // megállt): a szélső sávban, ahol a gomb már nem mehet tovább, a pálca gyorsabban halad, és a szélnél épp túléri
-    const mk = c.R * 1.27 / it.w, mky = c.R * 1.27 / it.h, ex = (c.R * 0.28 + 1.5) / it.w;
-    if (hv) { c.kx = clamp(td, mk, 1 - mk); c.kyy = clamp(tky, mky, 1 - mky); }   // (a gomb maga a kurzor)
+    // a pálca a kép széléig, kicsit azon túl is elmegy, így az egyik kép teljesen látszik (Patrik: „nem tudom az oldalához
+    // húzni”; előtte a gombbal együtt a széltől ~1,1 gombsugárnyira megállt): a szélső sávban (mk) a pálca gyorsabban
+    // halad, és a szélnél épp túléri. A gomb a szélnél nekinyomódik (lent, a gomb helyénél)
+    const mk = c.R * 1.27 / it.w, ex = (c.R * 0.28 + 1.5) / it.w;
+    if (hv) { c.kx = td; c.kyy = tky; }                                 // (a gomb maga a kurzor)
     td = td < mk ? lerp(-ex, mk, clamp(td / mk, 0, 1)) : td > 1 - mk ? lerp(1 + ex, 1 - mk, clamp((1 - td) / mk, 0, 1)) : td;
     const my = c.R / it.h * 1.3;
     tky = clamp(tky, my, 1 - my);
@@ -1321,12 +1328,22 @@ function cmpFrame(o, over, tx, ty, dt, near, curR) {
       c.r -= c.r * (1 - Math.exp(-dt * 14));                           // a régi gomb a pálcába húzódik
       c.ox -= c.ox * f; c.oy -= c.oy * f;
     }
-    if (!hv) { c.kx = clamp(c.d + c.ox, mk, 1 - mk); c.kyy = clamp(c.ky + c.oy, mky, 1 - mky); }   // a pálca közepén (elengedéskor onnan, ahol volt)
+    if (!hv) { c.kx = c.d + c.ox; c.kyy = c.ky + c.oy; }               // a pálca közepén (elengedéskor onnan, ahol volt)
+    // a gomb a kép széléhez érve nem áll meg, hanem nekinyomódik (Patrik: „lent is nyomódjon a széléhez, meg fent is”):
+    // a középpontja a szél felé legfeljebb fél sugárnyira megy, a szél felőli fél-tengelye ennyire lapul, és a másik
+    // irányban kicsit megnyúlik (mint egy csepp az üvegen)
+    const W = it.w, H = it.h, kr = Math.max(c.kr, 0.3);
+    let X = clamp(c.kx, 0, 1) * W, Y = clamp(c.kyy, 0, 1) * H;
+    const half = d => d < kr ? kr - (kr - d) * 0.5 : kr;
+    const ax = Math.min(half(X), half(W - X)), ay = Math.min(half(Y), half(H - Y));
+    if (X < kr) X = ax; else if (W - X < kr) X = W - ax;
+    if (Y < kr) Y = ay; else if (H - Y < kr) Y = H - ay;
     U.uCm.value.set(0, c.d, c.e, c.ky);
     // a nyilak: a szél felé mutató elfogy, ahogy a pálca a szélső sávba ér (ott a gomb már nem megy tovább)
     const av = x => { const t = clamp(x / mk, 0, 1); return t * t * (3 - 2 * t); };   // (a szélvonalnál már nincs)
     U.uCm2.value.set(av(c.d), c.R * 0.28, 1, av(1 - c.d));
-    U.uCm3.value.set(c.kx, c.kyy, c.kr > 0.3 ? c.kr : 0, c.r > 0.3 ? c.r : 0);
+    U.uCm3.value.set(X / W, Y / H, c.kr > 0.3 ? c.kr : 0, c.r > 0.3 ? c.r : 0);
+    U.uCm4.value.set(ax * Math.pow(kr / ay, 0.4), ay * Math.pow(kr / ax, 0.4), 0, 0);
     return;
   }
   // kaparás: a kurzor (az ujj) útja pontok sora (vonásonként); minden pont a születésekor teljes sugarú, rövid kitartás
