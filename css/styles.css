@@ -332,3 +332,5 @@ img, svg, a { -webkit-user-drag: none; -webkit-touch-callout: none; }
 
 /* hero: nincs szövegkijelölés és hosszú-nyomás menü (a HOLD TO START nyomva tartásához) */
 .hero-on, .hero-on * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* a hero alatt két ujjal kell nyomva tartani (hero.js TWO): a lap ne nagyítódjon és ne gördüljön */
+body.hero-on { touch-action: none; }

@@ -18,6 +18,12 @@ const I = window.MPIntro || null;
 const LOGO_BW = 161.42;                          // a logó-doboz szélessége a hero-ban: a betöltő mérete (.intro-logo)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// Érintőképernyőn (telefon, tablet) két ujjal kell nyomva tartani (Patrik: „két ujjal kell nyomni, és akkor tovább tudunk
+// menni … egy ujjal pedig tudná a fényt irányítani”): egy ujj csak a fényt fordítja, nem tölt, így véletlenül sem lép
+// tovább. Egérrel / tollal (és érintős laptopon, ahol a fő mutató az egér) marad az egy nyomás.
+const TWO = matchMedia('(pointer: coarse)').matches;
+const touches = new Map();                       // az aktív ujjak (pointerId → hely)
+
 /* ---------- a szöveg maszkja (vászon) ---------- */
 const cv = document.createElement('canvas');
 const tex = new THREE.CanvasTexture(cv);
@@ -47,7 +53,7 @@ function drawText() {
   const unit = g.measureText('MY BRIGHTNESS').width / 100, unitN = g.measureText('MADARÁSZ PATRIK').width / 100;
   const pad = 26;
   let F = 48 * Math.min(1.25, H / 1024);
-  const holdW = W <= 600 ? 0 : 170;                                // gépen jobb lent a HOLD TO START: a szöveg ne érjen bele
+  const holdW = W <= 600 ? 0 : (TWO ? 260 : 170);                  // gépen jobb lent a HOLD TO START: a szöveg ne érjen bele
   F = Math.min(F, (W - 2 * pad - holdW) / unit);
   const fs = F / 48, sF = F / 64, lh = F * 1.016;                  // fs: a Figma-méret aránya; sF: a betű-üveg léptéke (64 px = 1)
   g.font = `700 ${F}px ${FONT}`;
@@ -78,9 +84,10 @@ function drawText() {
   // csatornában: ez is csak a fényben látszik (Patrik: „a nyalábon alapból látják”, nem kell külön töltés-jelzés)
   const mob = W <= 600, F4 = mob ? 14 : Math.max(13, 20 * Math.min(1, fs));
   g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = '#00f'; g.font = `400 ${F4}px ${FONT}`;
-  const hw = g.measureText('HOLD TO START').width;
+  const holdTxt = TWO ? 'HOLD WITH TWO FINGERS' : 'HOLD TO START';   // érintőképernyőn két ujjal (lásd lent, TWO)
+  const hw = g.measureText(holdTxt).width;
   const hx = mob ? W / 2 - hw / 2 : W - pad - hw, hy = mob ? H / 2 + 90 + F4 : H - pad;
-  g.textAlign = 'left'; g.fillText('HOLD TO START', hx, hy); g.restore();
+  g.textAlign = 'left'; g.fillText(holdTxt, hx, hy); g.restore();
   // a logó a zöld csatornában, a hero-beli helyén (a képernyő közepén, a betöltő méretében, viewBox: -4 -4 343 164; intro.js)
   const bw = LOGO_BW, bh = bw * 164 / 343, k = bw / 343;
   g.save();
@@ -250,7 +257,9 @@ if (I) {
   window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawText, 120); });
   window.addEventListener('pointermove', e => {
     if (e.pointerType === 'touch' && !e.buttons) return;
-    ptr = { x: e.clientX, y: e.clientY }; ptrT = now();
+    if (e.pointerType === 'touch' && touches.has(e.pointerId)) { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); aimTouches(); }
+    else ptr = { x: e.clientX, y: e.clientY };
+    ptrT = now();
     if (state === 'in' && t > 0.6) sweep = false;                 // ha a látogató megmozdítja, rögtön az övé a fény
   }, { passive: true });
   // kilépés: görgetés lefelé, lefelé nyíl / PageDown / szóköz / Enter, kattintás, felfelé húzás (érintés)
@@ -261,13 +270,21 @@ if (I) {
   window.addEventListener('keydown', e => { if (state === 'in' && /^(ArrowDown|PageDown|Enter| )$/.test(e.key)) { e.preventDefault(); leave(); } });
   window.addEventListener('pointerdown', e => {
     if (state !== 'in' || (e.target.closest && e.target.closest('.panel, .btn'))) return;
-    holding = true;
-    if (e.pointerType === 'touch') { ptr = { x: e.clientX, y: e.clientY }; ptrT = now(); sweep = false; }   // az ujj felé fordul
+    if (e.pointerType === 'touch') {                             // az ujj felé fordul (két ujjnál a kettő közé)
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); aimTouches(); ptrT = now(); sweep = false;
+      holding = touches.size >= (TWO ? 2 : 1);
+    } else holding = true;
   });
-  const release = () => { holding = false; };
+  const release = e => {
+    if (e && e.pointerType === 'touch') { touches.delete(e.pointerId); holding = touches.size >= (TWO ? 2 : 1); }
+    else { holding = false; if (!e || e.type === 'blur') touches.clear(); }
+  };
   window.addEventListener('pointerup', release);
   window.addEventListener('pointercancel', release);
   window.addEventListener('blur', release);
+  // iOS: a két ujjas nyomás ne nagyítsa a lapot (a hero alatt a body touch-action: none, lásd styles.css; ez a tartalék)
+  document.addEventListener('gesturestart', e => { if (state === 'in') e.preventDefault(); });
+  document.addEventListener('touchmove', e => { if (state === 'in' && e.touches.length > 1) e.preventDefault(); }, { passive: false });
   window.addEventListener('contextmenu', e => { if (state === 'in') e.preventDefault(); });   // telefonon a hosszú nyomás ne hozzon menüt
   // vissza: a fejléc logójára kattintva (csak a toronyból, nyitott projektnél nem)
   const logoTop = document.getElementById('logoTop');
@@ -294,6 +311,12 @@ if (I) {
 
 // a fény célpontja (CSS-pixel): söprés a nagy szövegen, utána a kurzor, nyugalomban a nagy szöveg közepe
 let idle = false, idleAng = 0, dtNow = 0, grow = 0;
+// a fény az ujj felé fordul; két ujjnál a kettő közé
+function aimTouches() {
+  let x = 0, y = 0;
+  touches.forEach(q => { x += q.x; y += q.y; });
+  if (touches.size) ptr = { x: x / touches.size, y: y / touches.size };
+}
 // hibakereséshez (böngészős teszt): a fény iránya rögzítve, teljesen kinőve
 let dbgAng = null;
 export function heroDebugAim(a) { dbgAng = a; }
