@@ -12,13 +12,13 @@ export const PROJECTS = [
       intro: { hu: 'Az Everything is type projekt keretében az angol ABC-t alufóliából formáltam meg, amely tökéletesen tükrözi a techno világának csillogó, futurisztikus esztétikáját. A betűkészlet a Water nevet kapta, utalva az alufólia fényjátékára és a techno kultúrában betöltött szerepére, ahol a víz gyakran fontosabb, mint az alkohol. Az alkotásomat a cyber sigilism stílus ihlette, és minden betűt kézzel formáltam meg.',
                en: 'As part of the Everything is type project, I crafted the English alphabet from aluminum foil, reflecting the shimmering, futuristic aesthetics of the techno world. The typeface was named Water, referencing the play of light on the foil and its connection to techno culture, where water often takes precedence over alcohol. My work was inspired by the cyber sigilism style, and each letter was meticulously shaped by hand.' },
       text: '',
-      // előtte / utána (Patrik: a Behance-en csúszkával; itt üvegcsúszka vagy kaparás, lásd drum.js CMP_HEAD): balra a
-      // rendszerezett, digitalizált betűk, jobbra az eredeti fotók
       full: [
+        // a borító után a második kép (Patrik): a betűk felülről fotózva, szétszórva (külön kép, nem az összehasonlításé)
+        { src: 'assets/projects/water/betuk-felulrol.webp', aspect: 1920 / 1285 },
+        // előtte / utána (Patrik: a Behance-en csúszkával; itt üvegcsúszka vagy kaparás, lásd drum.js CMP_HEAD): balra a
+        // rendszerezett, digitalizált betűk, jobbra az eredeti fotók
         { src: 'assets/projects/water/abc-rendszerezett.webp', compare: 'assets/projects/water/abc-eredeti.webp', aspect: 1920 / 1080,
           labels: [{ hu: 'Rendszerezett', en: 'Arranged' }, { hu: 'Eredeti fotók', en: 'Original photos' }] },
-        // a betűk felülről fotózva, szétszórva (Patrik, külön kép, nem az összehasonlításé)
-        { src: 'assets/projects/water/betuk-felulrol.webp', aspect: 1920 / 1285 },
       ],
       gallery: [],
     } },
