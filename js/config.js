@@ -17,6 +17,8 @@ export const PROJECTS = [
       full: [
         { src: 'assets/projects/water/abc-rendszerezett.webp', compare: 'assets/projects/water/abc-eredeti.webp', aspect: 1920 / 1080,
           labels: [{ hu: 'Rendszerezett', en: 'Arranged' }, { hu: 'Eredeti fotók', en: 'Original photos' }] },
+        // a betűk felülről fotózva, szétszórva (Patrik, külön kép, nem az összehasonlításé)
+        { src: 'assets/projects/water/betuk-felulrol.webp', aspect: 1920 / 1285 },
       ],
       gallery: [],
     } },
