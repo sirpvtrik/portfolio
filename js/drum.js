@@ -1564,7 +1564,7 @@ export function buildDrum(grp, layout, k, opts) {
   const mat = new THREE.ShaderMaterial({ vertexShader: glassVS, fragmentShader: glassFS, extensions: { derivatives: true }, uniforms: Object.assign({}, U, {
     uHover: { value: 0 }, uTintK: { value: 0 }, uTint: { value: new THREE.Vector3(1, 1, 1) },
     uHalf: { value: new THREE.Vector2(PW / 2, PH / 2) }, uRad: { value: PH / 2 }, uGlow: { value: 1 }, uLens: { value: 1 },
-    uLensW: { value: 0.62 }, uFace: { value: 1 }, uSpecK: { value: 1 }, uEdge: { value: 0 }, uEdgeW: { value: 0.1 } }) });
+    uLensW: { value: 0.62 }, uLensCut: { value: 0 }, uFace: { value: 1 }, uSpecK: { value: 1 }, uEdge: { value: 0 }, uEdgeW: { value: 0.1 } }) });
   const bmat = new THREE.ShaderMaterial({ vertexShader: glassVS, fragmentShader: glassBackFS, extensions: { derivatives: true }, uniforms: Object.assign({}, U, { uBackK: { value: 1 } }),
     side: THREE.BackSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
   // rejtve indul (a test, a színe és a tartalom is): az első kockánkénti frissítés teszi a helyére és mutatja meg; különben ha
@@ -1630,10 +1630,10 @@ function setStretch(dx, dy, sc) {
   const hy = PH / 2 + dy, u = body.mat.uniforms;
   u.uHalf.value.set(PW / 2 + dx, hy);
   const grow = clamp(dy / Math.max(body.dyF, 1e-3), 0, 1);
-  // a lencse a nagy testen csak a szélén (~70 px) tör; telefonon, ahol a test a képernyő széléig ér, kinőve nincs lencse
-  // (Patrik: „oldalt tükröződik mobilon, ez inkább zavaró”: a sáv a képernyő szélén a kép szélét tükrözve mutatta)
-  const lw = Math.min(0.62, 70 * kk / (hy * sc));
-  u.uLensW.value = DL.vw <= 720 ? Math.max(lw * (1 - grow) * (1 - grow), 1e-4) : lw;
+  u.uLensW.value = Math.min(0.62, 70 * kk / (hy * sc));   // a lencse a nagy testen csak a szélén (~70 px) tör
+  // telefonon, ahol a test a képernyő széléig ér, kinőve a két oldalán nincs lencse, fent és lent marad (Patrik: „oldalt
+  // tükröződik mobilon, ez inkább zavaró”, „felül maradhat a tükröződés, amilyen volt, csak oldalt ne”)
+  u.uLensCut.value = DL.vw <= 720 ? grow * grow : 0;
   u.uLens.value = lerp(1, 0.8, grow);
   // ahogy kinő a teljes képernyőre, a lap tükröződései és a hátlap fénye elhalványul (különben az egész kép fénylik);
   // a szélén a csíkfény és a vékony fényes él megmarad

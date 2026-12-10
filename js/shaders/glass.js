@@ -66,6 +66,8 @@ export const glassFS = /* glsl */`
   uniform float uRim;
   uniform float uLens;    // lencse a lap szélén (liquid glass): 1 = pill, 0 = kártya
   uniform float uLensW;   // a lencse-sáv szélessége a fél magassághoz képest (pill: 0,62; a nagy projekt-testen keskenyebb)
+  uniform float uLensCut; // a két függőleges oldalon nincs lencse (1; a fenti / lenti marad): telefonon a kinőtt projekt-testen,
+                          // ahol az oldala a képernyő széléig ér, és ott a kép szélét tükrözte (Patrik); máshol 0
   uniform float uSpecK;   // minden fény az üvegen (tükröződés, csíkfény, csillanás, kontúr, ragyogás): 1 = pill; a henger-oldal
                           // testén 0 = fény nélkül (Patrik tesztje), csak a fénytörés marad
   uniform float uFace;    // a sík lap tükröződései (softbox, csíkfény, csillanás): 1 = pill; a teljes képernyős projekt-testen
@@ -137,6 +139,8 @@ export const glassFS = /* glsl */`
       float lsd = length(max(lq, 0.0)) + min(max(lq.x, lq.y), 0.0) - uRad;   // < 0 a körvonalon belül
       float lb = 1.0 - clamp(-lsd / (uHalf.y * uLensW), 0.0, 1.0);
       lens = lb * lb * lb * (1.0 - w) * uLens;
+      // az oldalsó sávban (a függőleges szélekhez közelebb) kivágva; a sarokban az átló mentén lágyan átmenve
+      if (uLensCut > 0.001) lens *= 1.0 - uLensCut * smoothstep(-0.5, 0.5, (lq.x - lq.y) / max(uHalf.y * uLensW, 1e-4));
       // a lencse iránya a legközelebbi szél felé (lekerekített téglalapra általánosan; a pillen, ahol uHalf.y = uRad,
       // pontosan a régi: a sarokív középpontjától kifelé, az egyenes szakaszon fel / le). A henger-oldal széthúzott testén
       // így a függőleges oldalakon is vízszintesen tör.
