@@ -267,6 +267,13 @@ img, svg, a { -webkit-user-drag: none; -webkit-touch-callout: none; }
 .intro-logo svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; display: block;
   transform: scale(var(--hs, 1)); transform-origin: 50% 50%; }   /* HOLD TO START: nyomva tartás közben kicsinyedik (intro.js heroScale) */
 .intro-fill { fill: #ffffff; clip-path: inset(100% 0 0 0); }
+/* a kitöltés rajzának nincs pereme: a viewBox pontosan a logó (0 0 335.11 155.11), és a doboz peremén belül ül; így a
+   kitöltés vágásának százaléka (intro.js) minden böngészőben ugyanonnan mér. A peremes viewBoxszal (-4 -4 343 164) az
+   iPhone Safari a logó tetején ~2 px-et levágott (Patrik: „a fill nem megy végig a tetejéig”). A kicsinyítés közepe a
+   doboz közepe marad, mint a körvonalé. */
+.intro-logo .intro-fill { inset: auto; left: calc(4 / 343 * 100%); top: calc(4 / 164 * 100%);
+  width: calc(335.11 / 343 * 100%); height: calc(155.11 / 164 * 100%);
+  transform-origin: calc(167.5 / 335.11 * 100%) calc(78 / 155.11 * 100%); }
 .intro-line path { fill: none; stroke: #ffffff; stroke-width: 1px; vector-effect: non-scaling-stroke; stroke-linejoin: round;
   stroke-dasharray: 2000; stroke-dashoffset: 2000; }
 /* betöltés közben a felület rejtve; az intro.js úsztatja be */

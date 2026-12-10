@@ -55,8 +55,9 @@
     [{ strokeDashoffset: len }, { strokeDashoffset: 0 }],
     { duration: LOADER.line, delay: t1, easing: LOADER.lineEase, fill: 'forwards' });
 
-  // kitöltés: a viewBox peremét levonva a határvonal pontosan az alsó csúcsnál indul és a logó tetején ér véget
-  const VB_Y = -4, VB_H = 164, TOP = 0, BOTTOM = 155.11;
+  // kitöltés: a határvonal pontosan az alsó csúcsnál indul és a logó tetején ér véget (a kitöltés viewBoxa maga a logó,
+  // perem nélkül: lásd .intro-fill a styles.css-ben)
+  const VB_Y = 0, VB_H = 155.11, TOP = 0, BOTTOM = 155.11;
   const pct = y => ((y - VB_Y) / VB_H * 100).toFixed(3) + '%';
   const fillAnim = fill.animate(
     [{ clipPath: 'inset(' + pct(BOTTOM) + ' 0 0 0)' }, { clipPath: 'inset(' + pct(TOP) + ' 0 0 0)' }],
@@ -72,7 +73,8 @@
   const ready = new Promise(r => { setReady = r; });
   state.setReady = () => setReady();
   // a kitöltés utolsó képkockája még kirajzolódjon, utána indulhat a munka
-  const go = () => requestAnimationFrame(() => setTimeout(openGate, 0));
+  // a kitöltés végén a vágás lekerül (a logó teteje egybeesik a vágás szélével, így a felső képpontsor sem halványabb)
+  const go = () => { fill.style.clipPath = 'none'; fillAnim.cancel(); requestAnimationFrame(() => setTimeout(openGate, 0)); };
   fillAnim.finished.then(go, go);
 
   // a körvonal végétől számolva: kitöltés + kitartás, és az előmelegítés vége
