@@ -1,7 +1,8 @@
 // Nagyítás (Patrik: „meg is lehessen nyitni őket nagyban, addig a háttér pedig elblúrröl üvegesen”): a projekt-oldal
 // bármelyik képére / videójára (előtte csak a galériáéra) kattintva (koppintva) a kép a kártya helyéről rugósan, folyékonyan megnő a képernyő közepére, mögötte az egész oldal
 // üvegesen elmosódik (sötétebb, halvány fehér fátyollal, a kép körül lágy árnyékkal). Kattintás / koppintás, Esc vagy
-// görgetés csukja: a kép visszaúszik a helyére, a háttér kitisztul.
+// görgetés csukja: a kép visszaúszik a helyére, a háttér kitisztul. Érintésnél két ujjal csípve vagy dupla koppintással
+// tovább nagyítható (lásd lent, „Nagyítás a nagyításban”).
 // WebGL-ben, nem DOM-ban: így a saját kurzor (6-os réteg) továbbra is legfelül marad. A kész kép (a lejátszó üvegéig)
 // minden kockában egy mipmapes textúrába kerül (copyFramebufferToTexture), ebből kétlépcsős (vízszintes, függőleges)
 // elmosás készül negyed felbontáson, ezt rajzoljuk a képernyőre, rá a nagy képet (scene.js: overlay.render).
@@ -85,6 +86,7 @@ export function lbOpen(item) {
   o = item; goal = 1; v = 0; x = 0; natW = 0;
   o.lbHide = true;
   openW = innerWidth; openH = innerHeight; grow = null; lastW = 0; lastH = 0;
+  zReset();
   const it = o.it;
   aspect = srcAsp = it.w / it.h; srcKind = 'card';
   if (o.video) {                                          // videó: a saját textúrája, az elejéről (az animáció onnan, ahol tart), nyitva ismétlődik
@@ -153,7 +155,8 @@ export function lbClose() {
 function lbFinish() {
   if (!o) return;
   o.lbHide = false;
-  rotEl.classList.remove('on');
+  hintEl.classList.remove('on');
+  zReset();
   overlay.hold = false;
   if (video) { video.loop = wasLoop; video = null; }
   dropTex();
@@ -179,19 +182,23 @@ export function lbUpdate(dt, reduced) {
   // szinte teljesen kinyílva a háttér megáll, és a vászon teljes felbontásra vált (scene.js: applyHold): így a nagy
   // kép a gép felbontás-takarékossága mellett is éles (a háttér addigra teljesen elmosott, letakart)
   else if (goal === 1 && x > 0.985) overlay.hold = true;
-  // súgó: álló telefonon, ha fekve a kép érezhetően nagyobb lenne; ha egyszer már elforgatták, többet nem kell
-  if (o && goal === 1 && innerWidth > innerHeight && phone()) rotated = true;
-  rotEl.classList.toggle('on', !!o && goal === 1 && x > 0.6 && !rotated && innerHeight > innerWidth && phone() && rotGain() >= 1.25);
+  // dupla koppintás / elengedett csípés után a nagyítás lágyan áll be
+  if (zT) {
+    const f = reduced ? 1 : 1 - Math.exp(-13 * dt);
+    zs = lerp(zs, zT.s, f); zx = lerp(zx, zT.x, f); zy = lerp(zy, zT.y, f);
+    if (Math.abs(zs - zT.s) < 1e-3 && Math.abs(zx - zT.x) < 0.3 && Math.abs(zy - zT.y) < 0.3) { zs = zT.s; zx = zT.x; zy = zT.y; zT = null; }
+  }
+  // súgó telefonon: amíg még nem nagyított (ebben a látogatásban)
+  hintEl.classList.toggle('on', !!o && goal === 1 && x > 0.6 && !zoomedOnce && phone());
 }
 
-/* ---------- A telefon elforgatása (Patrik: „ha rákattintunk a képre … odaírni, hogy fordítsd el a telefonod vízszintesen,
-   és addig a kép landscape-ben látszódjon, és az oldal nem ugráljon el, majd ha visszafordítja, normálisan visszaáll”) ----------
+/* ---------- A telefon elforgatása ----------
    Nagyítás közben a lap nem épül újra a forgatásra (project.js: lbActive), a háttér a legutóbbi elmosott kép (kitöltve az új
-   képernyőt), a nagy kép a helyén, középen nő meg az új mérethez. Visszafordítva ugyanaz a lap van alatta, csukva a kép a
-   kártyájára úszik vissza; ha fekve csukják be, azonnal eltűnik, és a lap a fekvő képernyőhöz igazodva újraépül.
-   A súgó (alul, középen) csak álló telefonon, és csak ha fekve a kép legalább 25%-kal nagyobb lenne: a 4:3-as képeknél
-   (pl. Használat) a fekvő telefon magassága alig nagyobb, mint az álló szélessége, ott alig nyerünk. */
-let rotated = false, grow = null, lastW = 0, lastH = 0;
+   képernyőt), a nagy kép a helyén, középen nő meg az új mérethez; fekvő telefonon a teljes képernyőt kitölti. Visszafordítva
+   ugyanaz a lap van alatta, csukva a kép a kártyájára úszik vissza; ha fekve csukják be, azonnal eltűnik, és a lap a fekvő
+   képernyőhöz igazodva újraépül. (A forgatásra biztató súgó kikerült: fekve a Safari sávjai miatt alig nagyobb a kép;
+   Patrik: „ez így lehet nem jó megoldás” — helyette nagyítás csípéssel és dupla koppintással, lásd lent.) */
+let grow = null, lastW = 0, lastH = 0;
 const coarse = matchMedia('(pointer: coarse)');
 const phone = () => coarse.matches && Math.min(screen.width, screen.height) <= 540;
 // a nagy kép helye a mostani képernyőn: fekvő telefonon a teljes képernyő (a kivágás mentén is), név nélkül
@@ -204,26 +211,115 @@ function fitRect(cw, ch) {
   if (natW > 0 && tw > natW * 1.25) { tw = natW * 1.25; th = tw / aspect; }
   return { tw, th, tcy: (ch - nm) / 2, land, mob };
 }
-// mennyivel lenne nagyobb fekve (becslés az álló képernyőből: fekve a magasság a rövid oldal ~86%-a a böngésző sávja miatt,
-// a szélességből a kijelző kivágása két oldalt)
-function rotGain() {
-  const L = Math.max(screen.width, screen.height), S = Math.min(screen.width, screen.height);
-  const mw = L - 16 - 96, mh = S * 0.86 - 16;
-  let tw = mw; if (tw / aspect > mh) tw = mh * aspect;
-  return tw / Math.max(1, fitRect(innerWidth, innerHeight).tw);
-}
 // a kijelző kivágása két oldalt (fekvő iPhone): env(safe-area-inset-left/right) egy rejtett elemből
 const safeEl = document.createElement('div');
 safeEl.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px)';
 document.body.appendChild(safeEl);
 const safeX = () => { const c = getComputedStyle(safeEl); return (parseFloat(c.paddingLeft) || 0) + (parseFloat(c.paddingRight) || 0); };
-// a súgó: kis telefon-ikon, ami elfordul, mellette a felirat
-const rotEl = document.createElement('div');
-rotEl.className = 'lb-rot'; rotEl.setAttribute('aria-hidden', 'true');
-rotEl.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><rect x="7.5" y="3" width="9" height="18" rx="2.2"/><path d="M11 18.2h2"/></svg><span></span>';
-document.body.appendChild(rotEl);
-const rotTxt = () => { rotEl.querySelector('span').textContent = tr({ hu: 'Fordítsd el a telefont, nagyobb lesz a kép', en: 'Turn your phone for a larger view' }); };
-rotTxt(); onLang(rotTxt);
+
+/* ---------- Nagyítás a nagyításban (Patrik: „kétujjas, dupla koppintás”) ----------
+   Érintésnél két ujjal csípve, vagy dupla koppintással (2,5×, a koppintás helye a helyén marad) nagyítható; nagyítva egy
+   ujjal húzható, a széle a képernyő széléig mehet. Újabb dupla koppintás visszaállítja. Egy koppintás nagyítás nélkül
+   csukja (kis késéssel, hátha jön a második), nagyítva nem (ne csukódjon be nézelődés közben). Kicsire csípve, elengedve
+   csukódik. Egérrel marad a kattintás = csukás. A legnagyobb nagyítás a forrás felbontásához mért (2–5×). */
+let zs = 1, zx = 0, zy = 0, zT = null, zoomedOnce = false;
+let fitB = null;                                          // a nagy kép helye nagyítás nélkül (CSS px), a rajzból
+const pts = new Map();
+let pinch = null, tap = null, lastTap = null, tapTimer = 0, lastType = '';
+function zReset() {
+  zs = 1; zx = 0; zy = 0; zT = null; pts.clear(); pinch = null; tap = null; lastTap = null; clearTimeout(tapTimer);
+}
+const maxZ = () => !fitB ? 3 : clamp((natW > 0 ? natW * 2 : fitB.w * 3) / fitB.w, 2, 5);
+// a kép közepe úgy, hogy ami nagyobb a képernyőnél, ne húzódjon beljebb a szélénél; ami kisebb, középen marad
+function clampXY(s, X, Y) {
+  const W = fitB.w * s, H = fitB.h * s;
+  return [W > fitB.cw ? clamp(X, fitB.cw - W / 2, W / 2) : fitB.cx, H > fitB.ch ? clamp(Y, fitB.ch - H / 2, H / 2) : fitB.cy];
+}
+// cél: s-szeres nagyítás a (px, py) pont körül (az a pont a helyén marad), a széleken korlátozva
+function zoomTo(s, px, py) {
+  const X0 = fitB.cx + zx, Y0 = fitB.cy + zy;
+  const [X, Y] = clampXY(s, px + (X0 - px) * s / zs, py + (Y0 - py) * s / zs);
+  zT = { s, x: X - fitB.cx, y: Y - fitB.cy };
+}
+function settle() {                                       // elengedve: a korlátok közé
+  if (zs < 0.85) { lbClose(); return; }
+  if (zs < 1) { zT = { s: 1, x: 0, y: 0 }; return; }
+  if (zs > maxZ()) { const c = midOf(); zoomTo(maxZ(), c ? c.x : fitB.cx, c ? c.y : fitB.cy); return; }
+  const [X, Y] = clampXY(zs, fitB.cx + zx, fitB.cy + zy);
+  zT = { s: zs, x: X - fitB.cx, y: Y - fitB.cy };
+}
+let lastMid = null;
+function midOf() {
+  if (!pts.size) return lastMid;
+  let x = 0, y = 0; pts.forEach(q => { x += q.x; y += q.y; });
+  return (lastMid = { x: x / pts.size, y: y / pts.size });
+}
+const dist2 = () => { const [a, b] = [...pts.values()]; return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)); };
+// a project.js #pjInput eseményei, amíg a nagyítás nyitva van
+export function lbPointer(type, e) {
+  if (!o) return;
+  lastType = e.pointerType || 'mouse';
+  if (lastType === 'mouse' || !fitB) return;              // egérrel: a kattintás csuk (lbClick)
+  // az esemény időbélyege (nem a feldolgozásé): egy hosszú kocka alatt a két koppintás ne essen messzebb egymástól
+  const now = e.timeStamp || performance.now(), P = { x: e.clientX, y: e.clientY };
+  if (type === 'down') {
+    if (goal !== 1) return;
+    pts.set(e.pointerId, P);
+    zT = null;
+    if (pts.size === 1) tap = { x: P.x, y: P.y, t: now, ok: true };
+    else { tap = null; const m = midOf(); pinch = { d0: dist2(), s0: zs, m0: m, X0: fitB.cx + zx, Y0: fitB.cy + zy }; }
+    return;
+  }
+  if (!pts.has(e.pointerId)) return;
+  if (type === 'move') {
+    const prev = pts.get(e.pointerId);
+    pts.set(e.pointerId, P);
+    if (tap && Math.hypot(P.x - tap.x, P.y - tap.y) > 10) tap.ok = false;
+    if (pinch && pts.size >= 2) {                          // csípés: a két ujj közti pont alatt ugyanaz a képrész marad
+      const m = midOf(), sN = clamp(pinch.s0 * dist2() / pinch.d0, 0.5, maxZ() * 1.3);
+      zs = sN;
+      zx = m.x + (pinch.X0 - pinch.m0.x) * sN / pinch.s0 - fitB.cx;
+      zy = m.y + (pinch.Y0 - pinch.m0.y) * sN / pinch.s0 - fitB.cy;
+      if (zs > 1.15) zoomedOnce = true;
+    } else if (!pinch && zs > 1.01 && pts.size === 1) {     // nagyítva egy ujjal húzható; a szélen túl csak lassan (gumi)
+      const X = fitB.cx + zx + P.x - prev.x, Y = fitB.cy + zy + P.y - prev.y;
+      const [cX, cY] = clampXY(zs, X, Y);
+      zx = cX + (X - cX) * 0.35 - fitB.cx; zy = cY + (Y - cY) * 0.35 - fitB.cy;
+    }
+    return;
+  }
+  // up / cancel
+  pts.delete(e.pointerId);
+  if (pinch) {
+    if (pts.size < 2) { pinch = null; if (pts.size === 0) settle(); }
+    return;
+  }
+  if (pts.size) return;
+  if (tap && tap.ok && type === 'up' && now - tap.t < 350) onTap(tap.x, tap.y, tap.t, now);
+  else settle();
+  tap = null;
+}
+// down: a koppintás lenyomásának ideje, up: a felengedéséé; dupla, ha az előző felengedése után 350 ms-on belül nyomták le újra
+function onTap(x, y, down, up) {
+  if (lastTap && down - lastTap.t < 350 && Math.hypot(x - lastTap.x, y - lastTap.y) < 40) {   // dupla koppintás
+    clearTimeout(tapTimer); lastTap = null;
+    if (zs > 1.05) zT = { s: 1, x: 0, y: 0 };
+    else { zoomTo(Math.min(maxZ(), 2.5), x, y); zoomedOnce = true; }
+    return;
+  }
+  lastTap = { x, y, t: up };
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => { lastTap = null; if (o && goal === 1 && zs < 1.02 && !zT && !pts.size) lbClose(); }, 350);
+}
+// kattintás (a #pjInput click-je): egérrel csuk, érintésnél a koppintásokat az lbPointer kezeli
+export function lbClick() { if (lastType === 'mouse' || lastType === '') lbClose(); }
+// súgó telefonon: kis nagyító-ikon + felirat, amíg még nem nagyított
+const hintEl = document.createElement('div');
+hintEl.className = 'lb-hint'; hintEl.setAttribute('aria-hidden', 'true');
+hintEl.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><circle cx="10.5" cy="10.5" r="6.2"/><path d="M15.2 15.2l4.6 4.6M10.5 7.9v5.2M7.9 10.5h5.2"/></svg><span></span>';
+document.body.appendChild(hintEl);
+const hintTxt = () => { hintEl.querySelector('span').textContent = tr({ hu: 'Két ujjal vagy dupla koppintással nagyíthatsz', en: 'Pinch or double-tap to zoom' }); };
+hintTxt(); onLang(hintTxt);
 
 // A látható rész a forrásban (Patrik: a Kurwa borítójánál „furcsán megy össze a kép, összetolódik, majd ugrik egyet”):
 // a kártya a képből középen kivágott, a saját arányára vágott részt mutatja (a belső parallaxis miatt kicsit nagyítva
@@ -289,14 +385,16 @@ overlay.render = held => {
   const F = fitRect(cw, ch), mob = F.mob, tcy = F.tcy;
   let tw = F.tw, th = F.th;
   // a képernyő megváltozott (elforgatták): a kép középen, a régi méretéből nő (fogy) az újra, ~0,4 s alatt
-  if (lastW && (innerWidth !== lastW || innerHeight !== lastH) && x > 0.5) grow = { w: curW, h: curH, t: performance.now() };
+  if (lastW && (innerWidth !== lastW || innerHeight !== lastH) && x > 0.5) { grow = { w: curW, h: curH, t: performance.now() }; zReset(); }
   lastW = innerWidth; lastH = innerHeight;
   if (grow) {
     const g = clamp((performance.now() - grow.t) / 400, 0, 1), e = 1 - Math.pow(1 - g, 3);
     tw = lerp(grow.w, tw, e); th = lerp(grow.h, th, e);
     if (g >= 1) grow = null;
   }
-  const s = o.scr, cx = lerp(s.cx, cw / 2, x), cy = lerp(s.cy, tcy, x), w = lerp(s.w, tw, x), h = lerp(s.h, th, x);
+  fitB = { cx: cw / 2, cy: tcy, w: tw, h: th, cw, ch };
+  // a nagyítás (csípés, dupla koppintás) a kinyílt helyhez képest; csukáskor innen úszik vissza a kártyára
+  const s = o.scr, cx = lerp(s.cx, cw / 2 + zx, x), cy = lerp(s.cy, tcy + zy, x), w = lerp(s.w, tw * zs, x), h = lerp(s.h, th * zs, x);
   curW = w; curH = h;
   // 3) az üveges háttér
   quad.material = compM;
@@ -314,13 +412,13 @@ overlay.render = held => {
     const rr = o.it.radius && o.it.w ? o.it.radius / o.it.w * w : 0;   // a sarokív a kép szélességével arányos
     imgM.uniforms.uRR.value.set(w * pr, h * pr, rr * pr);
     imgM.uniforms.uUV.value.fromArray(cropOf(w, h, clamp(x, 0, 1)));
-    dbg = { x, w, h, uv: imgM.uniforms.uUV.value.toArray(), src: srcKind, asp: srcAsp };
+    dbg = { x, w, h, uv: imgM.uniforms.uUV.value.toArray(), src: srcKind, asp: srcAsp, zs, zx, zy };
     renderer.render(scn, cam);
   }
   // 5) a neve alatta, balra igazítva (telefonon középen)
   if (nameW > 8 && !F.land) {
     quad.material = nameM;
-    nameM.uniforms.uA.value = 0.8 * clamp((x - 0.55) / 0.35, 0, 1);
+    nameM.uniforms.uA.value = 0.8 * clamp((x - 0.55) / 0.35, 0, 1) * clamp((1.08 - zs) / 0.08, 0, 1);   // nagyítva nem kell
     const nx = mob ? cx : cx - w / 2 - 4 + nameW / 2, ny = cy + h / 2 + 14 + nameH / 2;
     nameM.uniforms.uR.value.set(nx / cw * 2 - 1, 1 - ny / ch * 2, nameW / cw, nameH / ch);
     renderer.render(scn, cam);

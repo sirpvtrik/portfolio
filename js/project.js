@@ -18,7 +18,7 @@ import { damp } from './util.js';
 import { setupHeap, resetHeap, updateHeap, heapPointer, preloadHeap, heapSettled, onHeapPick, heapKeep } from './heap.js';
 import { openContact } from './contact.js';
 import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut, drumInStrip, drumTap } from './drum.js';
-import { lbOpenNow, lbClose, lbReset, lbActive } from './lightbox.js';
+import { lbOpenNow, lbClose, lbReset, lbActive, lbPointer, lbClick } from './lightbox.js';
 import { tr, onLang } from './lang.js';
 
 const root = document.getElementById('project');
@@ -512,18 +512,19 @@ input.addEventListener('wheel', e => {
 }, { passive: false });
 let tapX = 0, tapY = 0;                               // a koppintás helye (a kipróbáló mezőhöz: rákattintva fókuszt kap)
 input.addEventListener('click', e => {
-  if (lbDown || lbOpenNow()) { lbDown = false; lbClose(); return; }   // nagyítva: kattintás / koppintás bárhol csukja
+  if (lbDown || lbOpenNow()) { lbDown = false; lbClick(); return; }   // nagyítva: kattintás csukja (érintésnél: lbPointer)
   if (L && L.drum && Math.hypot(e.clientX - tapX, e.clientY - tapY) < 8) drumTap(e.clientX, e.clientY);
 });
 input.addEventListener('pointerdown', e => {
   tapX = e.clientX; tapY = e.clientY;
-  if (lbOpenNow()) { lbDown = true; return; }                // nagyítva nem húzzuk a lapot
+  if (lbOpenNow()) { lbDown = true; lbPointer('down', e); return; }   // nagyítva nem húzzuk a lapot (csípés, dupla koppintás)
   lbDown = false;
   try { input.setPointerCapture(e.pointerId); } catch (_) {}
   if (heapPointer('down', e)) { vel = 0; return; }            // pillre esett: azt húzzuk, nem a lapot
   dragging = true; dragY = e.clientY; dragX = e.clientX; dragT = performance.now(); vel = 0; tgt = s;
 });
 input.addEventListener('pointermove', e => {
+  if (lbActive()) { lbPointer('move', e); return; }
   if (heapPointer('move', e) || !dragging) return;
   let dy = e.clientY - dragY; dragY = e.clientY;
   // a vízszintes képsorban oldalra húzva is mennek a képek (balra húzva előre), mintha a sort fognánk meg
@@ -540,8 +541,8 @@ const endDrag = () => {
   }
   if (dragging && performance.now() - dragT > 90) vel = 0; dragging = false;
 };
-input.addEventListener('pointerup', e => { heapPointer('up', e); endDrag(); });
-input.addEventListener('pointercancel', e => { heapPointer('up', e); endDrag(); });
+input.addEventListener('pointerup', e => { if (lbActive()) lbPointer('up', e); heapPointer('up', e); endDrag(); });
+input.addEventListener('pointercancel', e => { if (lbActive()) lbPointer('cancel', e); heapPointer('up', e); endDrag(); });
 input.addEventListener('pointerleave', e => heapPointer('leave', e));
 document.addEventListener('keydown', e => {
   if (!isOpen) return;
