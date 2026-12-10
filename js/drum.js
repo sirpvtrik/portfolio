@@ -1629,8 +1629,11 @@ function setStretch(dx, dy, sc) {
   body.geo.attributes.position.needsUpdate = true;
   const hy = PH / 2 + dy, u = body.mat.uniforms;
   u.uHalf.value.set(PW / 2 + dx, hy);
-  u.uLensW.value = Math.min(0.62, 70 * kk / (hy * sc));   // a lencse a nagy testen csak a szélén (~70 px) tör
   const grow = clamp(dy / Math.max(body.dyF, 1e-3), 0, 1);
+  // a lencse a nagy testen csak a szélén (~70 px) tör; telefonon, ahol a test a képernyő széléig ér, kinőve nincs lencse
+  // (Patrik: „oldalt tükröződik mobilon, ez inkább zavaró”: a sáv a képernyő szélén a kép szélét tükrözve mutatta)
+  const lw = Math.min(0.62, 70 * kk / (hy * sc));
+  u.uLensW.value = DL.vw <= 720 ? Math.max(lw * (1 - grow) * (1 - grow), 1e-4) : lw;
   u.uLens.value = lerp(1, 0.8, grow);
   // ahogy kinő a teljes képernyőre, a lap tükröződései és a hátlap fénye elhalványul (különben az egész kép fénylik);
   // a szélén a csíkfény és a vékony fényes él megmarad
