@@ -9,18 +9,20 @@ logoSvg.setAttribute('viewBox', '-4 -4 343 164');
 // a logó vágómaszkokból van összerakva, és ezek határán (a fix felső rész és a szárak találkozásánál) vékony varrat-csík
 // látszott a logó tetején (Patrik: „pixelesnek látom, pedig svg-ből áll”). A vágott változat (lgAnim) csak akkor
 // látszik, amikor valamelyik szár tényleg rövidebb.
-// A projekt-oldalon a logó mögött lágy, sötét udvar van (lgHalo, sugárirányú átmenet), hogy világos kép fölött is
-// olvasható legyen. Előtte CSS drop-shadow szűrő volt, de a szűrős elemet a Safari sokszor alacsony felbontásban
-// rajzolja ki, és telefonon pixeles lett tőle a logó.
+// A projekt-oldalon a logónak finom, a formáját követő árnyéka van (lg-sh), hogy világos kép fölött is olvasható legyen:
+// a látható logó (lgVis) négy, egyre szélesebb körvonalú, halvány fekete másolata alatta, 1 px-rel lejjebb (elmosás
+// szűrő nélkül). Előtte CSS drop-shadow szűrő volt, de a szűrős elemet a Safari sokszor alacsony felbontásban rajzolja,
+// és telefonon pixeles lett tőle a logó; utána egy ovális, sötét udvar, ami világos kép fölött szürke foltnak hatott
+// (Patrik: „nagyon erős shadowja … nem tetszik”). A másolatok a lgVis-t követik, így a zenére mozgó szárakat is.
 logoSvg.innerHTML = '<defs><g id="lgMp">' + LOGO_PATHS.map(d => '<path d="' + d + '"/>').join('') + '</g>' +
-  '<radialGradient id="lgHaloG"><stop offset="0" stop-color="#000" stop-opacity="0.42"/>' +
-  '<stop offset="0.55" stop-color="#000" stop-opacity="0.26"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>' +
   '<clipPath id="lgFixed"><rect id="lgCut"/></clipPath><clipPath id="lgBelow"><rect id="lgBel"/></clipPath>' +
   [1, 2, 3, 4].map(i => '<clipPath id="lgC' + i + '"><polygon id="lgS' + i + '"/></clipPath>').join('') + '</defs>' +
-  '<ellipse class="lg-halo" cx="167.5" cy="83" rx="255" ry="150" fill="url(#lgHaloG)"/>' +
-  '<use id="lgPlain" href="#lgMp"/><g id="lgAnim" style="display:none">' +
+  // árnyék: körvonal-szélesség (viewBox-egység; 1 px ≈ 5,8) és átlátszóság; együtt a széle mellett ~20%, ~3,5 px-en elfogy
+  '<g class="lg-sh" transform="translate(0 5.8)" fill="#000" stroke="#000" stroke-linejoin="round">' +
+  [[40, 0.04], [27, 0.05], [16, 0.06], [7, 0.07]].map(([w, o]) => '<use href="#lgVis" stroke-width="' + w + '" opacity="' + o + '"/>').join('') + '</g>' +
+  '<g id="lgVis"><use id="lgPlain" href="#lgMp"/><g id="lgAnim" style="display:none">' +
   '<use href="#lgMp" clip-path="url(#lgFixed)"/><g clip-path="url(#lgBelow)">' +
-  [1, 2, 3, 4].map(i => '<g id="lgB' + i + '"><use href="#lgMp" clip-path="url(#lgC' + i + ')"/></g>').join('') + '</g></g>';
+  [1, 2, 3, 4].map(i => '<g id="lgB' + i + '"><use href="#lgMp" clip-path="url(#lgC' + i + ')"/></g>').join('') + '</g></g></g>';
 export const updateLogo = (() => {
   const BASE = 93.28, YMIN = 35.8, YCUT = 20, K = 0.578, HMAX = BASE - YMIN;
   const gap = (x0, y0) => y => x0 - K * (y - y0);

@@ -288,9 +288,9 @@ html, body { height: 100%; background: var(--bg); color: var(--fg); overflow: hi
 /* a projekt-oldalon a logó legfelső elem: sima fehér, keverés nélkül, finom sötét árnyékkal (Patrik: a „difference” miatt
    a világos képek fölött sötétszürke lett, átsejlett rajta a megtört kép, és úgy hatott, mintha az üveg mögött lenne) */
 .project-open .logo-top { mix-blend-mode: normal; }
-/* a logó mögötti sötét udvar csak a projekt-oldalon (js/logo.js; CSS-szűrő helyett, mert azt a Safari pixelesen rajzolja) */
-.logo-top .lg-halo { display: none; }
-.project-open .logo-top .lg-halo { display: inline; }
+/* a logó finom árnyéka csak a projekt-oldalon (js/logo.js; CSS-szűrő helyett, mert azt a Safari pixelesen rajzolja) */
+.logo-top .lg-sh { display: none; }
+.project-open .logo-top .lg-sh { display: inline; }
 
 
 /* hero: nincs szövegkijelölés és hosszú-nyomás menü (a HOLD TO START nyomva tartásához) */
