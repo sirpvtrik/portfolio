@@ -603,7 +603,7 @@ export function updateProject(dt) {
   }
   openT += dt;
   // fizika
-  // henger: a görgetés nem áll meg a videós soroknál (a videós kártya maga vár középen, drum.js it.vhold)
+  // henger: a görgetés semmilyen videónál nem áll meg (a galéria animációi ismétlődnek, a lappal együtt gördülnek)
   if (L.drum) { if (!closing) smoothDrum(dt); }
   else if (!dragging) { s += vel * dt; vel *= Math.exp(-dt * 3.2); }
   if (s < 0) { s = 0; vel = Math.max(0, vel); }

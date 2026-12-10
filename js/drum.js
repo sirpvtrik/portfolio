@@ -631,7 +631,7 @@ export function drumLayout(o) {
     // (a középső elem x-e kerekítés miatt nem pontosan 0: ott nincs széthúzás, különben osztáskor óriási érték jött ki,
     // és rácsúszott a szomszédjára; Patrik képernyőképe)
     const sx = asp && !mob ? (Math.abs(x) > iw * 0.25 ? Math.max(0, (edgeW / 2 - iw / 2) / Math.abs(x) - 1) : 0) : spreadK;
-    const img = { kind: 'img', w: iw, h: chR, x, sx, src: srcOf(g), video: g && g.video, radius: asp && g.round ? iw * g.round : radius, yc, col, ncol: inRow,
+    const img = { kind: 'img', w: iw, h: chR, x, sx, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius: asp && g.round ? iw * g.round : radius, yc, col, ncol: inRow,
       delay: mob ? 0 : (g && g.delay) || 0, gal: true, name: g && g.name ? g.name.toLocaleLowerCase('hu') : '' };
     items.push(img);
     if (img.name) {
@@ -2099,25 +2099,35 @@ export function updateDrum(dt, s, closing, sRaw = s) {
       // az S-íven érkező telefonképernyő már akkor indul, amikor lent beér a képbe (kicsiben kezd felépülni, nagyban fejeződik be;
       // különben a várakozó első kocka üres szürke lapnak látszott)
       const v = o.video, here = it.foc ? uD > -vh * 0.45 && uD < vh * 0.3 : Math.abs(u) < vh * 0.3;
-      const now = performance.now();
-      // delay: egy sorban egymás után indulnak (pl. a Kurwa három képernyője balról jobbra)
-      if (!here) o.hereAt = 0; else if (!o.hereAt) o.hereAt = now;
-      if (here && !o.played && !closing && now > (o.retryAt || 0) && now - o.hereAt >= (it.delay || 0) * 1000) {
-        o.played = true; o.playAt = now; try { v.currentTime = 0; } catch (_) {}
-        const pr = v.play();
-        if (pr && pr.catch) pr.catch(() => { o.played = false; o.retryAt = performance.now() + 400; });   // nem indult: kicsit később újra
+      const now = performance.now(), uR = it.foc ? uD : u;
+      if (it.loop) {
+        // ismétlődő animáció (Patrik GIF-jei): szól, amíg a képernyőn van (a galéria nem áll meg miatta), és ott folytatja,
+        // ahol abbahagyta; a képernyőn kívül áll, hogy ne dolgozzon feleslegesen (dekódolás, feltöltés a GPU-ra)
+        const vis = !closing && Math.abs(uR) < vh * 0.8;
+        if (vis && v.paused && now > (o.retryAt || 0)) {
+          o.played = true;
+          const pr = v.play();
+          if (pr && pr.catch) pr.catch(() => { o.retryAt = performance.now() + 400; });   // nem indult: kicsit később újra
+        } else if (!vis && !v.paused) v.pause();
+      } else {
+        // delay: egy sorban egymás után indulnak (pl. a Kurwa három képernyője balról jobbra)
+        if (!here) o.hereAt = 0; else if (!o.hereAt) o.hereAt = now;
+        if (here && !o.played && !closing && now > (o.retryAt || 0) && now - o.hereAt >= (it.delay || 0) * 1000) {
+          o.played = true; o.playAt = now; try { v.currentTime = 0; } catch (_) {}
+          const pr = v.play();
+          if (pr && pr.catch) pr.catch(() => { o.played = false; o.retryAt = performance.now() + 400; });   // nem indult: kicsit később újra
+        }
+        // Patrik: „az alkalmazásos videó le se játszódik”: ha a böngésző (pl. energiatakarékosan) a lejátszás kérése után
+        // megállította, vagy el sem indult, és a videó nem ért a végére, újrakérjük (legfeljebb 1 mp-enként)
+        if (o.played && here && !closing && v.paused && !v.ended && now - (o.playAt || 0) > 1000) {
+          o.playAt = now;
+          const pr = v.play(); if (pr && pr.catch) pr.catch(() => {});
+        }
+        // messze lent (visszagörgetve): vissza az elejére, újra lejátszódik; messze fent (továbbgörgetve): az utolsó kockáján
+        // marad, így visszafelé jövet nem üres lapként érkezik
+        if (o.played && uR < -vh * 1.1) { o.played = false; v.pause(); try { v.currentTime = 0; } catch (_) {} }
+        else if (o.played && uR > vh * 1.1 && !v.paused) { v.pause(); if (!v.loop && v.duration) try { v.currentTime = Math.max(0, v.duration - 0.05); } catch (_) {} }
       }
-      // Patrik: „az alkalmazásos videó le se játszódik”: ha a böngésző (pl. energiatakarékosan) a lejátszás kérése után
-      // megállította, vagy el sem indult, és a videó nem ért a végére, újrakérjük (legfeljebb 1 mp-enként)
-      if (o.played && here && !closing && v.paused && !v.ended && now - (o.playAt || 0) > 1000) {
-        o.playAt = now;
-        const pr = v.play(); if (pr && pr.catch) pr.catch(() => {});
-      }
-      // messze lent (visszagörgetve): vissza az elejére, újra lejátszódik; messze fent (továbbgörgetve): az utolsó kockáján
-      // marad, így visszafelé jövet nem üres lapként érkezik
-      const uR = it.foc ? uD : u;
-      if (o.played && uR < -vh * 1.1) { o.played = false; v.pause(); try { v.currentTime = 0; } catch (_) {} }
-      else if (o.played && uR > vh * 1.1 && !v.paused) { v.pause(); if (!v.loop && v.duration) try { v.currentTime = Math.max(0, v.duration - 0.05); } catch (_) {} }
       // (nem frissítjük kockánként: a three.js VideoTexture-je csak akkor tölt fel, ha a videó tényleg új képkockát adott
       // — requestVideoFrameCallback —; a korábbi minden-kockás needsUpdate miatt három videó egyszerre ~560 MB/s feltöltést
       // jelentett, és gyengébb laptopon akadt; Patrik)

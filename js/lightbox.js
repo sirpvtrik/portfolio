@@ -80,9 +80,9 @@ export function lbOpen(item) {
   o.lbHide = true;
   const it = o.it;
   aspect = srcAsp = it.w / it.h; srcKind = 'card';
-  if (o.video) {                                          // videó: a saját textúrája, az elejéről, nyitva ismétlődik
+  if (o.video) {                                          // videó: a saját textúrája, az elejéről (az animáció onnan, ahol tart), nyitva ismétlődik
     video = o.video; wasLoop = video.loop; video.loop = true;
-    try { video.currentTime = 0; } catch (_) {}
+    if (!wasLoop) try { video.currentTime = 0; } catch (_) {}   // az ismétlődő animáció ott folytatja, ahol a kártyán tartott
     const pr = video.play(); if (pr && pr.catch) pr.catch(() => {});
     tex = o.texs[0]; ownTex = false; imgM.uniforms.uFlip.value = 1; srcKind = 'video';
     if (video.videoWidth) { aspect = video.videoWidth / video.videoHeight; natW = video.videoWidth; }
