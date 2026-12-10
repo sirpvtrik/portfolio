@@ -6,7 +6,19 @@
 export const PROJECTS = [
   // kategóriánként egymás alatt (Patrik: így nem kell kategória-szűrő, egyben látszik, ami összetartozik)
   { id: 'P01', name: 'Water',           cat: 'Font',  meta: '', image: 'assets/projects/water/cover.webp', focus: [0.52, 0.5],
-    palette: [[0.74, 0.76, 0.79], [0.56, 0.58, 0.61], [0.42, 0.43, 0.46]] },   // szürkés alufólia (Patrik)
+    palette: [[0.74, 0.76, 0.79], [0.56, 0.58, 0.61], [0.42, 0.43, 0.46]],   // szürkés alufólia (Patrik)
+    detail: {   // a szövegek vázlatok (a Behance-képaláírásból és a régi teszt-szövegből), Patrik még nem hagyta jóvá őket
+      label: { hu: 'Betűtípus · Fotó', en: 'Typeface · Photo' },
+      intro: { hu: 'Víz témájú betűk alufóliából. Minden betűt külön, felülről fotóztam, utána digitalizáltam, és egységes méretre igazítottam.',
+               en: 'Water-themed letters made of aluminium foil. I photographed each letter individually from above, then digitized them and adjusted them to a consistent size.' },
+      text: '',
+      // előtte / utána (Patrik: a Behance-en csúszkával; itt üvegcsúszka vagy kaparás, lásd drum.js CMP_HEAD): balra a
+      // rendszerezett, digitalizált betűk, jobbra az eredeti fotók
+      full: [
+        { src: 'assets/projects/water/abc-rendszerezett.webp', compare: 'assets/projects/water/abc-eredeti.webp', aspect: 1920 / 1080 },
+      ],
+      gallery: [],
+    } },
   { id: 'P02', name: 'Kurwa',           cat: 'Font',  meta: '', image: 'assets/projects/kurwa/cover.webp', focus: [0.5, 0.55],
     palette: [[0.84, 0.84, 0.88], [0.62, 0.62, 0.67], [0.47, 0.47, 0.52]],   // ezüst flitter (a kép fekete-fehér)
     detail: {   // Patrik szövege (HU / EN): a leírás a cím alatt (betűközzel szétnyílva jön, görgetésre összecsukódik), utána csak a képek
@@ -110,12 +122,13 @@ export const CONTACT = { behance: '', instagram: '', email: '' };
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- Glass beállítások (Figma alapértékek) ---------- */
-export const DEFAULTS = { ang: 24, int: 27, refr: 100, depth: 3, thick: 100, glow: false, rim: 0, disp: 100, frost: 0, splay: 100, spin: reduced ? 10 : 40, react: 42, wlight: 57, wpush: 43, wspeed: reduced ? 12 : 40, surge: 50, wshift: 0, bpmSync: true, wstyle: 2, pjMode: 2, pjTextStill: false, pjLight: false, realGlass: true, pjTint: 11, pjLiquid: true, whug: 40, whugw: 50 };   // Patrik beállításai (Másolás)
+export const DEFAULTS = { ang: 24, int: 27, refr: 100, depth: 3, thick: 100, glow: false, rim: 0, disp: 100, frost: 0, splay: 100, spin: reduced ? 10 : 40, react: 42, wlight: 57, wpush: 43, wspeed: reduced ? 12 : 40, surge: 50, wshift: 0, bpmSync: true, wstyle: 2, pjMode: 2, pjTextStill: false, pjLight: false, realGlass: true, pjTint: 11, pjLiquid: true, whug: 40, whugw: 50, cmpMode: 0 };   // Patrik beállításai (Másolás)
 // pjMode: a projekt-aloldal formája (0 = üvegkártyák, 1 = függőleges pill-test csigavonallal, 2 = henger: a vízszintes pill
 // a teljes képernyőre nyúlik, a tartalom vízszintes tengelyű hengeren gördül fel; js/drum.js)
 // realGlass: élethű üveg (teszt, Patrik: fekete előtt műanyagnak hatottak a pillek): éles stúdió-tükröződések Fresnel szerint,
 // a peremen átjövő fény; kikapcsolva a régi „stúdió-üveg” (lágy softbox a lapon)
 // pjTint: a szétnyitott projekt-testben a pill színének erőssége (%; Glass panel „Pill színe”; Patrik: ő akarja állítani)
+// cmpMode: a Water összehasonlító képe (előtte / utána; drum.js CMP_HEAD): 0 = üvegcsúszka, 1 = kaparás (Glass panel)
 // pjLight: a henger-oldal teljes képernyős pill-testén legyen-e fény (tükröződés, csíkfény); alapból nincs (Patrik tesztje)
 // pjLiquid: teszt a henger-oldalon: a széthúzott szöveg szavai mozgás közben cseppszerűen megnyúlnak, széthúzva hullámzanak (Patrik: „liquiditást nem fix”)
 // whug: körbeölelés (teszt, Folyékony hullám): a projekt-oldalon a szalagok a pill-test keretét követik, a sarkon befordulnak és

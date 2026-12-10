@@ -17,7 +17,7 @@ import { setWavesCentered, setWaveColor } from './waves.js';
 import { damp } from './util.js';
 import { setupHeap, resetHeap, updateHeap, heapPointer, preloadHeap, heapSettled, onHeapPick, heapKeep } from './heap.js';
 import { openContact } from './contact.js';
-import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut, drumInStrip, drumTap } from './drum.js';
+import { drumLayout, buildDrum, updateDrum, disposeDrum, drumStart, drumSkipIntro, drumClose, drumOutroReady, drumFadeOut, drumInStrip, drumTap, drumCmpHit, drumCmpDrag } from './drum.js';
 import { lbOpenNow, lbClose, lbReset, lbActive, lbPointer, lbClick } from './lightbox.js';
 import { tr, onLang } from './lang.js';
 
@@ -522,10 +522,23 @@ input.addEventListener('pointerdown', e => {
   try { input.setPointerCapture(e.pointerId); } catch (_) {}
   if (heapPointer('down', e)) { vel = 0; return; }            // pillre esett: azt húzzuk, nem a lapot
   dragging = true; dragY = e.clientY; dragX = e.clientX; dragT = performance.now(); vel = 0; tgt = s;
+  // érintésnél az összehasonlító képen (Water) oldalra húzva a csúszka mozog (kaparásnál a kép kaparódik), függőlegesen
+  // a lap gördül: az első ~7 px dönti el
+  cmpOn = e.pointerType === 'touch' && !!(L && L.drum) && drumCmpHit(e.clientX, e.clientY); cmpLock = 0;
 });
+let cmpOn = false, cmpLock = 0;
+const cmpEnd = () => { if (cmpOn) drumCmpDrag(null); cmpOn = false; cmpLock = 0; };
 input.addEventListener('pointermove', e => {
   if (lbActive()) { lbPointer('move', e); return; }
   if (heapPointer('move', e) || !dragging) return;
+  if (cmpOn) {
+    if (!cmpLock) { const ax = Math.abs(e.clientX - tapX), ay = Math.abs(e.clientY - tapY); if (Math.max(ax, ay) > 7) cmpLock = ax > ay ? 1 : -1; }
+    if (cmpLock < 0) cmpEnd();                                   // függőleges: a lapot görgetjük
+    else {
+      if (cmpLock > 0) drumCmpDrag(e.clientX, e.clientY);
+      dragY = e.clientY; dragX = e.clientX; dragT = performance.now(); vel = 0; return;
+    }
+  }
   let dy = e.clientY - dragY; dragY = e.clientY;
   // a vízszintes képsorban oldalra húzva is mennek a képek (balra húzva előre), mintha a sort fognánk meg
   const dx = e.clientX - dragX; dragX = e.clientX;
@@ -541,8 +554,8 @@ const endDrag = () => {
   }
   if (dragging && performance.now() - dragT > 90) vel = 0; dragging = false;
 };
-input.addEventListener('pointerup', e => { if (lbActive()) lbPointer('up', e); heapPointer('up', e); endDrag(); });
-input.addEventListener('pointercancel', e => { if (lbActive()) lbPointer('cancel', e); heapPointer('up', e); endDrag(); });
+input.addEventListener('pointerup', e => { if (lbActive()) lbPointer('up', e); heapPointer('up', e); cmpEnd(); endDrag(); });
+input.addEventListener('pointercancel', e => { if (lbActive()) lbPointer('cancel', e); heapPointer('up', e); cmpEnd(); endDrag(); });
 input.addEventListener('pointerleave', e => heapPointer('leave', e));
 document.addEventListener('keydown', e => {
   if (!isOpen) return;

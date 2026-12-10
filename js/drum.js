@@ -10,7 +10,7 @@
 // Vissza: a tartalom elhalványul, a test visszacsukódik a pill helyére (a toronyban az a pill a helyén marad).
 import { PW, PH, S, reduced } from './config.js';
 import { onLayer, LAYER_BG, LAYER_GLASS, U, camera, renderer, warmExtra } from './scene.js';
-import { cursorHead } from './cursor.js';
+import { cursorHead, setCursorHide } from './cursor.js';
 import { bitmapOf, readyBitmap, ownBitmap } from './preload.js';
 import { lbOpen, lbUpdate, lbReset, lbActive } from './lightbox.js';
 import { setWaveFrame, setWaveBoost } from './waves.js';
@@ -426,7 +426,8 @@ export function drumLayout(o) {
     let w = cvW, h = a ? cvW / a : cvH, x = 0;
     if (h > capH) { h = capH; w = a ? h * a : cvW * h / cvH; }
     if (sz === 'left' || sz === 'right') { w *= 0.62; h *= 0.62; x = (sz === 'right' ? 1 : -1) * (cvW - w) / 2; }
-    const bi = { kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true, side: g && g.side };
+    const bi = { kind: 'img', w, h, x, src: srcOf(g), video: g && g.video, loop: !!(g && g.loop), radius, big: true, side: g && g.side,
+      cmp: g && g.compare };                                                      // összehasonlító kép (előtte / utána; lásd CMP_HEAD)
     if (!sz) addFoc(bi); else add(bi, h);
     if (g && g.round) bi.radius = bi.w * g.round;                                // telefonképernyő: a sarokív a szélesség arányában
     edges(bi.x - bi.w / 2, bi.x + bi.w / 2);
@@ -883,7 +884,10 @@ export function drumTap(x, y) {
     const sc = q.scr;
     if (q.it.kind !== 'img' || !sc || !q.holder.visible || !q.loaded) continue;
     if (Math.abs(sc.cy - DL.vh / 2) > DL.A + sc.h * 0.25) continue;
-    if (Math.abs(x - sc.cx) <= sc.w / 2 && Math.abs(y - sc.cy) <= sc.h / 2) { lbOpen(q); return true; }
+    if (Math.abs(x - sc.cx) <= sc.w / 2 && Math.abs(y - sc.cy) <= sc.h / 2) {
+      if (q.cm) { lbOpen(cmpShim(q, x, y)); return true; }
+      lbOpen(q); return true;
+    }
   }
   return false;
 }
@@ -1091,15 +1095,230 @@ function clipped(mat, bias, lod) {
           float rd = length(max(rq, 0.0)) + min(max(rq.x, rq.y), 0.0) - uRR.z;
           sampledDiffuseColor.a = clamp(0.5 - rd, 0.0, 1.0) * 0.95;
         }
-        sampledDiffuseColor.rgb *= 1.0 + shine;`));
+        sampledDiffuseColor.rgb *= 1.0 + shine;` + (bias.cm ? CMP_FRAG : '')));
+      if (bias.cm) {                                 // összehasonlító kép (lásd CMP_FRAG): a második kép, a kaparás maszkja
+        Object.assign(sh.uniforms, bias.cm);
+        sh.fragmentShader = sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + CMP_HEAD);   // a map után (használja)
+      }
     }
     sh.fragmentShader = 'uniform vec4 uClip;\nuniform float uClipR;\n' + sh.fragmentShader.replace('#include <dithering_fragment>', `#include <dithering_fragment>
       vec2 cq = abs(gl_FragCoord.xy - uClip.xy) - uClip.zw + uClipR;
       float csd = length(max(cq, 0.0)) + min(max(cq.x, cq.y), 0.0) - uClipR;
       gl_FragColor.a *= clamp(0.5 - csd, 0.0, 1.0);`);
   };
-  mat.customProgramCacheKey = () => bias ? 'drumClipB' : lod != null ? 'drumClipL' + lod : 'drumClip';
+  mat.customProgramCacheKey = () => bias ? (bias.cm ? 'drumClipC' : 'drumClipB') : lod != null ? 'drumClipL' + lod : 'drumClip';
   return mat;
+}
+
+/* ---------- Előtte / utána: összehasonlító kép ---------- */
+// Patrik (Water): a Behance-en egy csúszkával lehet összehasonlítani a rendszerezett (digitalizált) betűket és az eredeti
+// fotókat; „hoverrel, ilyen glasses hatással … ne egy per egy ugyanaz legyen”, majd: „akár valami scratch dolog is lehetne”.
+// A configban: { src: A (rendszerezett), compare: B (eredeti), aspect }. Két mód (Glass panel „Water: Csúszka / Kaparás”,
+// S.cmpMode):
+//  0 csúszka: függőleges, folyékony üvegpálca, a közepén üveggombbal (a kettő SDF-fel összeolvasztva, mint a lejátszó
+//    formái); tőle balra az A, jobbra a B. Gépen a kurzort követi (a gomb a kurzor magasságában), rugósan: a gomb gyorsan,
+//    a pálca két vége lassabban, így mozgás közben a pálca kötélként meghajlik. Érintésnél oldalra húzva mozog.
+//  1 kaparás: alul a B (eredeti fotók), a kurzor (az ujj) nyomán előjön az A, és a nyom lassan, folyékonyan visszazárul.
+// Az üveg (a pálca, ill. a kikapart folt) a szélén tör: a perem közelében kifelé vesz mintát (a peremen a túloldal
+// összenyomva látszik), színenként kicsit másképp (diszperzió), hajszálvékony, a fény felől erősebb fényes éllel.
+// uCm:  x mód, y a gomb közepe (uv x), z a pálca két vége (uv x), w a gomb magassága (uv y)
+// uCm2: x a gomb sugara (px), y a pálca fél-szélessége (px), z az üveg láthatósága, w (nem használt)
+// uSz: a kép mérete (px); uMask: a kaparás maszkja (alfa), uMaskE: egy texel (uv)
+const CMP_HEAD = `uniform sampler2D uMapB, uMask;
+uniform vec4 uCm, uCm2;
+uniform vec2 uSz, uMaskE;
+float cmpD(float y) {                       // a pálca x-e (px) az y magasságban: a gomb körül a gomb helyén, távolabb a végeké
+  float t = (y - uCm.w * uSz.y) / (uSz.y * 0.42);
+  return mix(uCm.z, uCm.y, exp(-t * t)) * uSz.x;
+}
+float cmpSmin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
+float cmpG(vec2 p) {                        // a csúszka üvegének SDF-je (px; negatív belül)
+  float d = cmpD(p.y), sl = (cmpD(p.y + 1.0) - cmpD(p.y - 1.0)) * 0.5;
+  float rod = (abs(p.x - d) - uCm2.y) / sqrt(1.0 + sl * sl);
+  float knob = length(p - vec2(uCm.y, uCm.w) * uSz) - uCm2.x;
+  return cmpSmin(rod, knob, uCm2.x * 0.9);
+}
+// a maszk (R) négy, fél texelnyire eltolt mintából: a sima bilineáris szűrés gradiense texelenként ugrik, ettől a folt
+// pereme szögletes, a fénye lépcsős lett volna
+float cmpM(vec2 uv) {
+  vec2 e = uMaskE * 0.34;
+  return 0.25 * (texture2D(uMask, uv + vec2(e.x, e.y)).r + texture2D(uMask, uv + vec2(-e.x, e.y)).r +
+                 texture2D(uMask, uv + vec2(e.x, -e.y)).r + texture2D(uMask, uv - e).r);
+}
+// melyik kép látszik a p pontban (1 = A); csúszkánál a pálca vonala, kaparásnál a maszk (küszöbölve: a lágy maszkból
+// így tiszta, folyékony szél lesz, ami gyógyuláskor a vékony részeinél zárul be előbb)
+float cmpSel(vec2 p) {
+  if (uCm.x < 0.5) return clamp(cmpD(p.y) - p.x + 0.5, 0.0, 1.0);
+  return smoothstep(0.44, 0.56, cmpM(p / uSz));
+}
+// uv: a kép tartalmában (a parallaxissal eltolva), p: a keretben (px): a választóvonal a kerethez tartozik
+vec3 cmpCol(vec2 uv, vec2 p) { return mix(texture2D(uMapB, uv).rgb, texture2D(map, uv).rgb, cmpSel(p)); }
+`;
+const CMP_FRAG = `
+        {
+          vec2 P = vUv * uSz, KC = vec2(uCm.y, uCm.w) * uSz;
+          // az üveg SDF-je (g, px), a kifelé mutató normál (n), és a lencse: mekkora részben a gomb (wk)
+          float g, wk = 0.0, dS = 0.0; vec2 n;
+          if (uCm.x < 0.5) {
+            g = cmpG(P); dS = cmpD(P.y);
+            n = vec2(cmpG(P + vec2(1.0, 0.0)) - cmpG(P - vec2(1.0, 0.0)), cmpG(P + vec2(0.0, 1.0)) - cmpG(P - vec2(0.0, 1.0)));
+            wk = clamp(0.5 - 0.5 * (length(P - KC) - uCm2.x - abs(P.x - dS) + uCm2.y) / (uCm2.x * 0.9), 0.0, 1.0);
+          } else {
+            // kaparás: a kikapart folt a maszk 0,5-ös szintvonaláig tart; a távolság a gradiensből becsülve
+            float m = cmpM(vUv);
+            vec2 gm = vec2(cmpM(vUv + vec2(uMaskE.x, 0.0)) - cmpM(vUv - vec2(uMaskE.x, 0.0)),
+                           cmpM(vUv + vec2(0.0, uMaskE.y)) - cmpM(vUv - vec2(0.0, uMaskE.y))) / (2.0 * uMaskE * uSz);
+            float gl = length(gm);
+            g = gl > 1e-5 ? clamp(-(m - 0.5) / gl, -60.0, 60.0) : (m > 0.5 ? -60.0 : 60.0);
+            n = -gm;
+          }
+          n = length(n) > 1e-6 ? normalize(n) : vec2(0.0);
+          float vis = uCm2.z;
+          // fénytörés: a perem közelében (befelé ~bw) kifelé vesz mintát (a perem a túloldalt összenyomva mutatja), belül
+          // lencseként nagyít (a gomb a közepe, a pálca a gerince felé); színenként kicsit másképp (diszperzió)
+          float bw = uCm.x < 0.5 ? max(uCm2.y * 1.3, 8.0) : 12.0;
+          float t = clamp(-g / bw, 0.0, 1.0), ins = 1.0 - smoothstep(-0.6, 0.6, g), bend = (1.0 - t) * (1.0 - t);
+          vec2 o = n * bend * bw * 1.25;
+          if (uCm.x < 0.5) o += mix(vec2(dS - P.x, 0.0) * 0.4, (KC - P) * 0.24, wk);
+          else o -= n * t * 4.0;
+          o *= ins * vis;
+          vec3 col;
+          if (dot(o, o) > 1e-4) col = vec3(cmpCol(uvW + o * 0.9 / uSz, P + o * 0.9).r, cmpCol(uvW + o / uSz, P + o).g, cmpCol(uvW + o * 1.1 / uSz, P + o * 1.1).b);
+          else col = mix(texture2D(uMapB, uvW).rgb, sampledDiffuseColor.rgb, cmpSel(P));
+          // fény: hajszálvékony él (a fény felől, balra fent erősebb), befelé lágyan elfogyó derengés, a gombon csillanás;
+          // kívül a perem mellett enyhe árnyék (a világos betűkön: ettől ül rajtuk az üveg)
+          vec2 L = normalize(vec2(-0.55, 0.83));
+          float lit = max(dot(n, L), 0.0), lo = 0.18 + 0.82 * lit;
+          float rim = exp(-g * g / 0.9) * lo * 0.62;
+          float inner = ins * exp(g / 5.0) * 0.09 * (0.4 + lit);
+          vec3 N = normalize(vec3(n * (1.0 - t) * 1.6, 1.0));
+          float spec = ins * pow(max(dot(N, normalize(vec3(-0.42, 0.62, 0.66))), 0.0), 40.0) * 0.32;
+          float shade = (1.0 - ins) * exp(-max(g, 0.0) / 3.5) * 0.4;
+          col *= 1.0 - shade * vis;
+          col += vec3(rim + inner + spec + ins * 0.03) * vis;
+          // a gombon két kis nyíl (‹ ›): húzható
+          if (uCm.x < 0.5 && wk > 0.5) {
+            float a = uCm2.x * 0.2, cs = 1e5;
+            for (int i = 0; i < 2; i++) {
+              float sd = i == 0 ? -1.0 : 1.0;
+              vec2 q = P - KC - vec2(sd * uCm2.x * 0.44, 0.0);
+              q.x *= sd;
+              vec2 pa = q - vec2(-a * 0.5, a), ba = vec2(a, -a);
+              float h1 = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+              vec2 pb = q - vec2(0.5 * a, 0.0), bb = vec2(-a, -a);
+              float h2 = clamp(dot(pb, bb) / dot(bb, bb), 0.0, 1.0);
+              cs = min(cs, min(length(pa - ba * h1), length(pb - bb * h2)));
+            }
+            col += vec3(0.75) * clamp(1.15 - cs, 0.0, 1.0) * vis * smoothstep(0.5, 0.9, wk);
+          }
+          sampledDiffuseColor.rgb = col;
+        }`;
+
+// Kockánként (az összehasonlító kép): over / tx, ty: a kurzor a kép fölött (uv, y felfelé); near: a kép a képernyő közepén áll
+let cmpHover = false;                             // a kurzor egy csúszka fölött van (a kurzor gyűrűje ilyenkor rejtve)
+function cmpFrame(o, over, tx, ty, dt, near) {
+  const c = o.cm, it = o.it, U = o.bias.cm, mode = S.cmpMode === 1 ? 1 : 0;
+  if (over && mode === 0) cmpHover = true;
+  const T = c.touch, act = !!T || over;
+  // az első alkalommal, amikor a kép középre ér, és senki nem nyúl hozzá, egyszer magától megmutatja, mit tud
+  if (!c.swept && near && o.loaded && !act) { c.swept = true; if (!reduced) { if (mode === 0) c.sweep = 0; else c.auto = 0; } }
+  if (act) { c.sweep = -1; c.auto = -1; }
+  U.uCm.value.x = mode;
+  if (mode === 0) {
+    let td = c.rest, tky = 0.5;
+    if (T) { td = T.x; tky = T.y; }
+    else if (over) { td = tx; tky = ty; c.rest = 0.5; }                 // gépen elengedve lassan visszaúszik középre
+    if (c.sweep >= 0) {                                                 // bemutató: jobbra, balra, vissza középre (~2,6 s)
+      c.sweep += dt;
+      const p = c.sweep / 2.6;
+      if (p >= 1) c.sweep = -1; else td = 0.5 + 0.27 * Math.sin(p * Math.PI * 2) * Math.sqrt(1 - p);
+    }
+    const mx = c.r / it.w * 1.1, my = c.r / it.h * 1.3;
+    td = clamp(td, mx, 1 - mx); tky = clamp(tky, my, 1 - my);
+    if (reduced) { c.d = c.e = td; c.ky = tky; c.vd = c.ve = c.vky = 0; }
+    else {
+      // rugók: a gomb gyorsan, alig túllendülve követ; a pálca két vége lassabban, kicsit lengve (kötélként hajlik)
+      const k1 = 260, d1 = 2 * Math.sqrt(k1) * 0.72, k2 = 55, d2 = 2 * Math.sqrt(k2) * 0.5, k3 = 140, d3 = 2 * Math.sqrt(k3) * 0.8;
+      let rem = Math.min(dt, 0.1);
+      while (rem > 1e-6) {
+        const h = Math.min(rem, 1 / 120); rem -= h;
+        c.vd += ((td - c.d) * k1 - c.vd * d1) * h; c.d += c.vd * h;
+        c.ve += ((c.d - c.e) * k2 - c.ve * d2) * h; c.e += c.ve * h;
+        c.vky += ((tky - c.ky) * k3 - c.vky * d3) * h; c.ky += c.vky * h;
+      }
+    }
+    c.r += ((act ? c.R * 1.15 : c.R) - c.r) * (1 - Math.exp(-dt * 10));
+    U.uCm.value.set(0, c.d, c.e, c.ky);
+    U.uCm2.value.set(c.r, c.R * 0.28, 1, 0);
+    return;
+  }
+  // kaparás: a kurzor (az ujj) nyomában puha, kör alakú foltok a maszkra, ami lineárisan, lassan visszagyógyul
+  const mg = c.mg, MW = c.mc.width, MH = c.mc.height;
+  let pt = T ? { x: T.x, y: T.y } : over ? { x: tx, y: ty } : null;
+  if (c.auto >= 0) {                                                    // bemutató: egy hullámzó vonal balról jobbra (~1,8 s)
+    c.auto += dt;
+    const p = c.auto / 1.8;
+    if (p >= 1) { c.auto = -1; c.last = null; } else pt = { x: 0.12 + 0.76 * p, y: 0.5 + 0.2 * Math.sin(p * Math.PI * 2) };
+  }
+  const now = performance.now();
+  let dirty = false;
+  if (pt) {
+    const X = pt.x * MW, Y = (1 - pt.y) * MH, Rb = MH * 0.16;
+    const stamp = (x, y) => {
+      const gr = mg.createRadialGradient(x, y, 0, x, y, Rb);
+      gr.addColorStop(0, 'rgba(255,255,255,0.85)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      mg.fillStyle = gr; mg.fillRect(x - Rb, y - Rb, 2 * Rb, 2 * Rb);
+    };
+    mg.globalCompositeOperation = 'source-over';
+    if (c.last) {
+      const L = Math.hypot(X - c.last.x, Y - c.last.y), n = Math.floor(L / (Rb * 0.25));
+      for (let i = 1; i <= n; i++) stamp(lerp(c.last.x, X, i / n), lerp(c.last.y, Y, i / n));
+      if (n) { c.last = { x: X, y: Y }; c.lastT = now; dirty = true; }
+      else if (now - c.lastT > 60) { stamp(X, Y); c.lastT = now; dirty = true; }   // álló kurzornál is (ritkábban)
+    } else { stamp(X, Y); c.last = { x: X, y: Y }; c.lastT = now; dirty = true; }
+    if (dirty) c.heat = 1 / 0.5 + 0.3;
+  } else c.last = null;
+  if (c.heat > 0) {
+    // gyógyulás: lineárisan, ~0,5 / s (a 'difference' kivonja; az arányos halványítás 8 biten megrekedt volna)
+    c.heat -= dt; c.acc += dt * 0.5 * 255;
+    const a = Math.floor(c.acc);
+    if (a >= 1) { c.acc -= a; mg.globalCompositeOperation = 'difference'; mg.fillStyle = `rgb(${a},${a},${a})`; mg.fillRect(0, 0, MW, MH); mg.globalCompositeOperation = 'source-over'; dirty = true; }
+    if (c.heat <= 0) { mg.fillStyle = '#000'; mg.fillRect(0, 0, MW, MH); c.acc = 0; dirty = true; }
+  }
+  if (dirty) c.mt.needsUpdate = true;
+  U.uCm2.value.set(c.R, c.R * 0.3, 1, 0);
+}
+// nagyítás (lightbox) az összehasonlító képről: az a kép nyílik meg, amelyik ott látszik, ahová kattintottak; gépen a
+// csúszka a kurzort követi (a kattintás mindig a vonalán van), ezért ott az, amelyikből több látszik. A kártya a helyén
+// marad (a nagyított kép egy „álpéldányból” nő ki, a kártya nem rejtőzik el).
+function cmpShim(q, x, y) {
+  const c = q.cm, sc = q.scr, tx = (x - sc.cx) / sc.w + 0.5, ty = 0.5 - (y - sc.cy) / sc.h;
+  let a;
+  if ((S.cmpMode | 0) === 1) {
+    let v = 0;
+    try { v = c.mg.getImageData(clamp(Math.floor(tx * c.mc.width), 0, c.mc.width - 1), clamp(Math.floor((1 - ty) * c.mc.height), 0, c.mc.height - 1), 1, 1).data[0]; } catch (_) {}
+    a = v > 127;
+  } else a = cursorHead().x > -9000 && !c.touch && matchMedia('(hover: hover)').matches ? c.d >= 0.5 : tx < c.d;
+  const sh = Object.create(q);
+  sh.it = Object.assign({}, q.it, { src: a ? q.it.src : q.it.cmp });
+  sh.texs = [a ? q.texs[0] : q.bias.cm.uMapB.value];
+  return sh;
+}
+// érintéses húzás az összehasonlító képen (project.js): drumCmpHit a lenyomáskor (rajta van-e), drumCmpDrag húzás közben,
+// drumCmpDrag(null) elengedéskor (a csúszka ott marad, ahová húzták)
+let cmpGrab = null;
+const cmpAt = (x, y) => items.find(q => q.cm && q.scr && q.holder.visible && q.loaded &&
+  Math.abs(x - q.scr.cx) <= q.scr.w / 2 && Math.abs(y - q.scr.cy) <= q.scr.h / 2) || null;
+export function drumCmpHit(x, y) { cmpGrab = cmpAt(x, y); return !!cmpGrab; }
+export function drumCmpDrag(x, y) {
+  const q = cmpGrab;
+  if (!q) return;
+  if (x == null) {
+    if (q.cm.touch && (S.cmpMode | 0) === 0) q.cm.rest = q.cm.touch.x;
+    q.cm.touch = null; cmpGrab = null; return;
+  }
+  const sc = q.scr;
+  q.cm.touch = { x: clamp((x - sc.cx) / sc.w + 0.5, 0, 1), y: clamp(0.5 - (y - sc.cy) / sc.h, 0, 1) };
 }
 
 /* ---------- Állapot ---------- */
@@ -1543,7 +1762,24 @@ function makeItem(it, k) {
     const tex = it.kind === 'mq' ? wordTex(texFromCanvas(cv)) : texFromCanvas(cv);
     if (it.kind !== 'img' && it.kind !== 'mq') textTex(tex);
     const g = cv.getContext('2d');
-    if (it.kind === 'img') imageDrawer(it, () => { tex.needsUpdate = true; markLoaded(o); })(g, q);
+    if (it.kind === 'img' && it.cmp) {              // összehasonlító kép: a második kép (B) és a kaparás maszkja is kell
+      const cvB = document.createElement('canvas'); cvB.width = cv.width; cvB.height = cv.height;
+      const texB = texFromCanvas(cvB);
+      const MW = 256, MH = Math.max(8, Math.round(256 * it.h / Math.max(1, it.w)));
+      const mc = document.createElement('canvas'); mc.width = MW; mc.height = MH;
+      { const mg0 = mc.getContext('2d'); mg0.fillStyle = '#000'; mg0.fillRect(0, 0, MW, MH); }   // a maszk az R csatornában (átlátszatlan vászon)
+      const mt = new THREE.CanvasTexture(mc); textTex(mt);
+      let n = 0; const done = () => { if (++n === 2) markLoaded(o); };
+      imageDrawer(it, () => { tex.needsUpdate = true; done(); })(g, q);
+      imageDrawer(Object.assign({}, it, { src: it.cmp }), () => { texB.needsUpdate = true; done(); })(cvB.getContext('2d'), q);
+      const R = clamp(it.w * 0.026, 14, 28);
+      o.bias.cm = { uMapB: { value: texB }, uMask: { value: mt }, uCm: { value: new THREE.Vector4(0, 0.5, 0.5, 0.5) },
+        uCm2: { value: new THREE.Vector4(R, R * 0.3, 1, 0) }, uSz: { value: new THREE.Vector2(it.w, it.h) },
+        uMaskE: { value: new THREE.Vector2(1.5 / MW, 1.5 / MH) } };
+      o.cm = { d: 0.5, e: 0.5, vd: 0, ve: 0, ky: 0.5, vky: 0, R, r: R, rest: 0.5, touch: null, sweep: -1, swept: false,
+        mc, mg: mc.getContext('2d'), mt, heat: 0, acc: 0, last: null, lastT: 0, auto: -1 };
+      o.cmTexs = [texB, mt];                         // (a texs elejére a fő kép kerül: a nagyítás azt veszi)
+    } else if (it.kind === 'img') imageDrawer(it, () => { tex.needsUpdate = true; markLoaded(o); })(g, q);
     else {
       o.p = it.spread ? 0 : 1;
       const draw = { title: drawTitle, label: drawLabel, word: drawWord, sheet: drawSheet, num: drawNum, mq: drawMq, tester: drawTester }[it.kind] || drawDesc;
@@ -1555,6 +1791,7 @@ function makeItem(it, k) {
     if (it.kind === 'mq') mat.userData.lod = LOD_BIAS;   // a mozgó, hajló betűk ne vibráljanak (mint a szavaknál)
     add(mat, 0, it.imm ? 4 : 1);                         // a belemerülő kép a többi fölé kerül
     o.texs.push(tex);
+    if (o.cmTexs) o.texs.push(...o.cmTexs);
     if (it.kind === 'label') {
       // a név fényudvara (Patrik: „amelyiken rajta van az egér, finoman világítson a neve”): külön, additív lap; a kurzor
       // a képe fölött lágyan előhozza (o.hv); a mats-ba nem kerül, az átlátszóságát külön adagoljuk
@@ -1846,6 +2083,7 @@ export function updateDrum(dt, s, closing, sRaw = s) {
     }
   });
   setWaveBoost(1 + 0.45 * immE);                     // belemerüléskor a hullám a kép körül fénykeretként felerősödik
+  cmpHover = false;
   items.forEach(o => {
     const it = o.it;
     const u = s - it.yc;
@@ -2062,7 +2300,10 @@ export function updateDrum(dt, s, closing, sRaw = s) {
         const still = 1 - clamp(Math.abs(bendV) / (vh * 0.25), 0, 1);
         const B = o.bias, tr = B.tr.value, ts = B.ts.value;
         for (let i = 1; i < 8; i++) ts[i] *= Math.exp(-dt * 2.8);              // a nyom elhalványul
-        if (over && still > 0.05) {
+        if (o.cm) {                                  // összehasonlító kép: a csúszka / a kaparás (a folyékony hover itt nincs)
+          cmpFrame(o, over && still > 0.05, clamp((hx - cx0) / iw + 0.5, 0, 1), clamp((hy - ur) / ih + 0.5, 0, 1), dt,
+            Math.abs(ur) < vh * 0.12 && iw > it.w * 0.9);
+        } else if (over && still > 0.05) {
           const tx = clamp((hx - cx0) / iw + 0.5, 0, 1), ty = clamp((hy - ur) / ih + 0.5, 0, 1);
           if (!o.dr || !o.dr.on) o.dr = { on: true, x: tx, y: ty, vx: 0, vy: 0, t: 0 };
           const D = o.dr, ivx = (tx - D.x) / Math.max(dt, 1e-3), ivy = (ty - D.y) / Math.max(dt, 1e-3), f = 1 - Math.exp(-dt * 14);
@@ -2163,6 +2404,8 @@ export function updateDrum(dt, s, closing, sRaw = s) {
       // jelentett, és gyengébb laptopon akadt; Patrik)
     }
   });
+  // a csúszka fölött a gomb maga a kurzor: a kurzor gyűrűje eltűnik (különben a gombra ült, kettős karika lett)
+  setCursorHide(cmpHover);
   // a nagyítás rugója (a kártyák helyének frissítése után); a projekt csukásakor azonnal vége
   if (closing && lbActive()) lbReset();
   lbUpdate(dt, reduced);
@@ -2170,6 +2413,7 @@ export function updateDrum(dt, s, closing, sRaw = s) {
 
 export function disposeDrum() {
   lbReset();
+  cmpHover = false; setCursorHide(false);
   items.forEach(o => {
     if (o.ph) o.ph.mat.dispose();
     if (o.video) { o.video.pause(); o.video.removeAttribute('src'); o.video.load(); o.video.remove(); }
@@ -2195,8 +2439,12 @@ export function disposeDrum() {
   wg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(16), 4));
   const basic = o => new THREE.MeshBasicMaterial(Object.assign({ map: tx, transparent: true, depthWrite: false }, o));
   const vt = new THREE.VideoTexture(document.createElement('video'));
+  const cmB = biasU(1, 0, new THREE.Vector3());    // összehasonlító kép (Water): saját program (drumClipC)
+  cmB.cm = { uMapB: { value: tx }, uMask: { value: tx }, uCm: { value: new THREE.Vector4() }, uCm2: { value: new THREE.Vector4() },
+    uSz: { value: new THREE.Vector2(1, 1) }, uMaskE: { value: new THREE.Vector2(0.01, 0.01) } };
   const mats = [
     clipped(basic(), biasU(1, 0, new THREE.Vector3())),                              // kép
+    clipped(basic(), cmB),                                                           // összehasonlító kép
     clipped(basic({ map: vt, alphaMap: tx }), biasU(1, 1, new THREE.Vector3())),       // videó (alfa-maszkkal)
     clipped(basic(), null),                                                          // cím, név, szöveg, próbamező
     clipped(basic(), null, LOD_BIAS),                                                // névszalag

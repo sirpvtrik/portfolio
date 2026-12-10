@@ -17,6 +17,9 @@ let tx = -9999, ty = -9999, inside = false, seen = false, isTouch = false;
 let energy = 0, base = 0, lastX = 0, lastY = 0, speed = 0, vx = 0, vy = 0, magnet = false;
 // gombra érve a kurzor a gomb formáját veszi fel (js/backglass.js rajzolja): ilyenkor a gyűrű itt eltűnik
 export function setCursorMagnet(v) { magnet = v; }
+// az összehasonlító kép csúszkája fölött a csúszka gombja a kurzor (js/drum.js): a gyűrű ilyenkor is eltűnik
+let hide = false;
+export function setCursorHide(v) { hide = v; }
 let dim = 1, dimT = 1;
 export function setCursorDim(v) { dimT = v; }   // a nyitott lejátszó / névjegy fölött halványabb (backglass.js)
 export const cursorHead = () => pts[0];             // a rugós fej (CSS px), innen indul a forma-váltás
@@ -100,7 +103,7 @@ export function updateCursor(dt) {
   // a kurzor: egérrel mindig látszik (ha az ablakban van), érintésnél soha
   const ready = !window.MPIntro || (window.MPIntro.t2 != null && !window.MPIntro.heroOn);   // a hero alatt nincs (Patrik: a fénnyel játszunk, a kurzor ne látszódjon)   // a betöltő alatt nincs kurzor
   dim = damp(dim, dimT, 8, dt);
-  base = isTouch ? 0 : damp(base, ready && !magnet && inside ? dim : 0, magnet ? 30 : 4, dt);
+  base = isTouch ? 0 : damp(base, ready && !magnet && !hide && inside ? dim : 0, magnet || hide ? 30 : 4, dt);
   // rugós nyom: az első pont a kurzort, a többi az előzőt követi, egyre lazábban
   const H = innerHeight, dpr = WU.uRes.value.y / H;
   for (let i = 0; i < N; i++) {

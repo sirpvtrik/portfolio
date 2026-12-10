@@ -30,6 +30,7 @@ function applySettings() {
   WU.uStyle.value = S.wstyle;
   [0, 1, 2].forEach(v => document.getElementById('ws-' + v).setAttribute('aria-pressed', String(S.wstyle === v)));
   [0, 1, 2].forEach(v => document.getElementById('pm-' + v).setAttribute('aria-pressed', String(S.pjMode === v)));
+  [0, 1].forEach(v => document.getElementById('cm-' + v).setAttribute('aria-pressed', String((S.cmpMode | 0) === v)));
   CTL.forEach(k => {
     const el = document.getElementById('c-' + k);
     el.value = S[k];
@@ -45,6 +46,7 @@ document.getElementById('c-pjlight').addEventListener('change', e => { S.pjLight
 document.getElementById('c-pjliquid').addEventListener('change', e => { S.pjLiquid = e.target.checked; });   // kockánként olvassa
 [0, 1, 2].forEach(v => document.getElementById('ws-' + v).addEventListener('click', () => { S.wstyle = v; applySettings(); }));
 [0, 1, 2].forEach(v => document.getElementById('pm-' + v).addEventListener('click', () => { S.pjMode = v; applySettings(); }));   // nyitott projektnél azonnal átépül
+[0, 1].forEach(v => document.getElementById('cm-' + v).addEventListener('click', () => { S.cmpMode = v; applySettings(); }));   // a Water összehasonlító képe: kockánként olvassa
 document.getElementById('reset').addEventListener('click', () => { Object.assign(S, DEFAULTS); applySettings(); });
 // Másolás: az aktuális beállítások JSON-ként a vágólapra (ebből lesz az új DEFAULTS)
 document.getElementById('copy').addEventListener('click', async e => {
