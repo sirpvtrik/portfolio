@@ -6,11 +6,10 @@
 export const PROJECTS = [
   // kategóriánként egymás alatt (Patrik: így nem kell kategória-szűrő, egyben látszik, ami összetartozik)
   { id: 'P01', name: 'Water',           cat: 'Font',  meta: '', image: 'assets/projects/water/cover.webp', focus: [0.52, 0.5],
-    palette: [[0.74, 0.76, 0.79], [0.56, 0.58, 0.61], [0.42, 0.43, 0.46]],   // szürkés alufólia (Patrik)
-    // a borító szinte fekete, elmosva hoverre üresnek látszik; Patrik: „valami sötét kéne, fekete”: a pill színe a Glass panelen
-    // választható („Water pill”, S.wTint): 0 = szinte üres (a borító, ahogy van), 1 = grafit, 2 = fekete-kék, 3 = mélykék, 4 = petrol
-    tints: [{}, { tint: [0.62, 0.66, 0.72], floor: 0.16, black: 0.015, gain: 6 }, { tint: [0.42, 0.5, 0.66], floor: 0.18, black: 0.015, gain: 6 },
-      { tint: [0.16, 0.3, 0.62], floor: 0.3, black: 0.015, gain: 6 }, { tint: [0.1, 0.42, 0.46], floor: 0.3, black: 0.015, gain: 6 }],
+    // grafit (Patrik): a borító szinte fekete, elmosva hoverre üresnek látszott; „valami sötét kéne, fekete” (a tiszta fekete nem látszik
+    // színként), majd „egy nagyon picit sötétebben, és a hullám és a pill is vegye fel a színét”: a hullám és a szétnyitott test is grafit
+    palette: [[0.6, 0.64, 0.7], [0.45, 0.48, 0.53], [0.33, 0.35, 0.39]],
+    img: { tint: [0.56, 0.6, 0.66], floor: 0.15, black: 0.015, gain: 6 },
     detail: {   // Patrik szövege (a Behance-en ez áll fent; „legyen egyelőre ez a szöveg”)
       label: { hu: 'Betűtípus', en: 'Typeface' },
       intro: { hu: 'Az Everything is type projekt keretében az angol ABC-t alufóliából formáltam meg, amely tökéletesen tükrözi a techno világának csillogó, futurisztikus esztétikáját. A betűkészlet a Water nevet kapta, utalva az alufólia fényjátékára és a techno kultúrában betöltött szerepére, ahol a víz gyakran fontosabb, mint az alkohol. Az alkotásomat a cyber sigilism stílus ihlette, és minden betűt kézzel formáltam meg.',
@@ -140,14 +139,13 @@ export const CONTACT = { behance: '', instagram: '', email: '' };
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- Glass beállítások (Figma alapértékek) ---------- */
-export const DEFAULTS = { ang: 24, int: 27, refr: 100, depth: 3, thick: 100, glow: false, rim: 0, disp: 100, frost: 0, splay: 100, spin: reduced ? 10 : 40, react: 42, wlight: 57, wpush: 43, wspeed: reduced ? 12 : 40, surge: 50, wshift: 0, bpmSync: true, wstyle: 2, pjMode: 2, pjTextStill: false, pjLight: false, realGlass: true, pjTint: 11, pjLiquid: true, whug: 40, whugw: 50, cmpMode: 0, wTint: 0 };   // Patrik beállításai (Másolás)
+export const DEFAULTS = { ang: 24, int: 27, refr: 100, depth: 3, thick: 100, glow: false, rim: 0, disp: 100, frost: 0, splay: 100, spin: reduced ? 10 : 40, react: 42, wlight: 57, wpush: 43, wspeed: reduced ? 12 : 40, surge: 50, wshift: 0, bpmSync: true, wstyle: 2, pjMode: 2, pjTextStill: false, pjLight: false, realGlass: true, pjTint: 11, pjLiquid: true, whug: 40, whugw: 50, cmpMode: 0 };   // Patrik beállításai (Másolás)
 // pjMode: a projekt-aloldal formája (0 = üvegkártyák, 1 = függőleges pill-test csigavonallal, 2 = henger: a vízszintes pill
 // a teljes képernyőre nyúlik, a tartalom vízszintes tengelyű hengeren gördül fel; js/drum.js)
 // realGlass: élethű üveg (teszt, Patrik: fekete előtt műanyagnak hatottak a pillek): éles stúdió-tükröződések Fresnel szerint,
 // a peremen átjövő fény; kikapcsolva a régi „stúdió-üveg” (lágy softbox a lapon)
 // pjTint: a szétnyitott projekt-testben a pill színének erőssége (%; Glass panel „Pill színe”; Patrik: ő akarja állítani)
 // cmpMode: a Water összehasonlító képe (előtte / utána; drum.js CMP_HEAD): 0 = üvegcsúszka, 1 = kaparás (Glass panel)
-// wTint: a Water pill színe hoverre (a Water tints listájából; 0 = szinte üres; Glass panel „Water pill”)
 // pjLight: a henger-oldal teljes képernyős pill-testén legyen-e fény (tükröződés, csíkfény); alapból nincs (Patrik tesztje)
 // pjLiquid: teszt a henger-oldalon: a széthúzott szöveg szavai mozgás közben cseppszerűen megnyúlnak, széthúzva hullámzanak (Patrik: „liquiditást nem fix”)
 // whug: körbeölelés (teszt, Folyékony hullám): a projekt-oldalon a szalagok a pill-test keretét követik, a sarkon befordulnak és

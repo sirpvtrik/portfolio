@@ -2,7 +2,7 @@
 import { S, DEFAULTS } from './config.js';
 import { canvas, U } from './scene.js';
 import { WU } from './waves.js';
-import { requestGeoRebuild, applyTints } from './pills.js';
+import { requestGeoRebuild } from './pills.js';
 import { requestCardRebuild } from './project.js';
 import { bevelOf } from './glassgeo.js';
 
@@ -31,8 +31,6 @@ function applySettings() {
   [0, 1, 2].forEach(v => document.getElementById('ws-' + v).setAttribute('aria-pressed', String(S.wstyle === v)));
   [0, 1, 2].forEach(v => document.getElementById('pm-' + v).setAttribute('aria-pressed', String(S.pjMode === v)));
   [0, 1].forEach(v => document.getElementById('cm-' + v).setAttribute('aria-pressed', String((S.cmpMode | 0) === v)));
-  [0, 1, 2, 3, 4].forEach(v => document.getElementById('wt-' + v).setAttribute('aria-pressed', String((S.wTint | 0) === v)));
-  applyTints();
   CTL.forEach(k => {
     const el = document.getElementById('c-' + k);
     el.value = S[k];
@@ -49,7 +47,6 @@ document.getElementById('c-pjliquid').addEventListener('change', e => { S.pjLiqu
 [0, 1, 2].forEach(v => document.getElementById('ws-' + v).addEventListener('click', () => { S.wstyle = v; applySettings(); }));
 [0, 1, 2].forEach(v => document.getElementById('pm-' + v).addEventListener('click', () => { S.pjMode = v; applySettings(); }));   // nyitott projektnél azonnal átépül
 [0, 1].forEach(v => document.getElementById('cm-' + v).addEventListener('click', () => { S.cmpMode = v; applySettings(); }));   // a Water összehasonlító képe: kockánként olvassa
-[0, 1, 2, 3, 4].forEach(v => document.getElementById('wt-' + v).addEventListener('click', () => { S.wTint = v; applySettings(); }));   // a Water pill színe hoverre
 document.getElementById('reset').addEventListener('click', () => { Object.assign(S, DEFAULTS); applySettings(); });
 // Másolás: az aktuális beállítások JSON-ként a vágólapra (ebből lesz az új DEFAULTS)
 document.getElementById('copy').addEventListener('click', async e => {

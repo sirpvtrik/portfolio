@@ -96,20 +96,9 @@ function extractPalette(img, flipped) {
   });
 }
 
-// img: projektenkénti kép-szintek (sötét képhez: feketeszint, erősítés, telítettség, kisebb elmosás); tints: a Glass panelen
-// választható változatok (Water: S.wTint)
-const levelsOf = p => (p.tints ? p.tints[S.wTint | 0] : p.img) || {};
-function setLevels(u, o) {
-  u.uBlack.value = o.black ?? 0; u.uGain.value = o.gain ?? 1; u.uSat.value = o.sat ?? 1;
-  u.uTint.value.fromArray(o.tint || [1, 1, 1]); u.uTintK.value = o.tint ? 1 : 0; u.uFloor.value = o.floor ?? 0.5;
-}
-// a Glass panel választója után (panel.js): a választott szintek azonnal (a szétnyitott test is ezt az anyagot használja)
-export function applyTints() {
-  pills.forEach((pl, i) => { if (pl.img && PROJECTS[i].tints) setLevels(pl.img.mat.uniforms, levelsOf(PROJECTS[i])); });
-}
-
 function makeImage(p, i) {
-  const o = levelsOf(p), f = o.frost ?? 6.2;
+  // img: projektenkénti kép-szintek (sötét képhez: feketeszint, erősítés, telítettség, kisebb elmosás)
+  const o = p.img || {}, f = o.frost ?? 6.2;
   const mat = new THREE.ShaderMaterial({
     vertexShader: pillImageVS, fragmentShader: pillImageFS,
     transparent: true, depthWrite: false, side: THREE.DoubleSide,

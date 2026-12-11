@@ -125,7 +125,6 @@ img, svg, a { -webkit-user-drag: none; -webkit-touch-callout: none; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 3px; background: rgba(255,255,255,0.06); border-radius: 9px; }
 .seg-btn { appearance: none; border: 0; border-radius: 7px; padding: 6px 8px; background: transparent; color: var(--dim); font: inherit; cursor: pointer; }
 .seg-btn[aria-pressed="true"] { background: rgba(255,255,255,0.14); color: var(--fg); }
-.seg-5 .seg-btn { padding: 6px 2px; }   /* öt gomb egy sorban (Water pill) */
 .seg-btn:focus-visible { outline: 1px solid var(--fg); outline-offset: 1px; }
 .panel header { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--line); font-weight: 600; }
 .panel header span { display: flex; align-items: center; gap: 8px; }
