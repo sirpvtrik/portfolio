@@ -36,8 +36,13 @@ export const updateLogo = (() => {
   const $ = id => document.getElementById(id);
   const set = (el, o) => { for (const k in o) el.setAttribute(k, o[k]); };
   set($('lgCut'), { x: L, y: T, width: RR - L, height: YCUT - T });
-  set($('lgBel'), { x: L, y: YCUT - 0.6, width: RR - L, height: B - YCUT });
-  const s0 = YCUT - 3;
+  // A szárak a fix felső rész alá ~2 px-nyit (12 egység) benyúlnak: ott mindkettő teljesen fedi a sávot, így a két vágás
+  // élsimítása nem rajzol csíkot. Előtte csak 0,6 egységnyi (~0,1 px) volt az átfedés, és zene közben (amikor a vágott
+  // változat látszik) a határukon, ~3,4 px-re a logó tetejétől sötét csík futott végig (Patrik: „a logónál nagyon látszódik
+  // az a csík”). A sávban a szárak a saját dőlésük mentén csúsznak, ott mindig tömörek (a szár legfeljebb YMIN-ig rövidül).
+  const OV = 12;
+  set($('lgBel'), { x: L, y: YCUT - OV, width: RR - L, height: B - YCUT + OV });
+  const s0 = YCUT - OV - 4;
   $('lgS1').setAttribute('points', pts([[L, s0], [g1(s0), s0], [g1(B), B], [L, B]]));
   $('lgS2').setAttribute('points', pts([[g1(s0), s0], [g2(s0), s0], [g2(B), B], [g1(B), B]]));
   $('lgS3').setAttribute('points', pts([[g2(s0), s0], [g3(s0), s0], [g3(B), B], [g2(B), B]]));

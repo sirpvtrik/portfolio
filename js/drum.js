@@ -1146,6 +1146,12 @@ export function drumCmpDrag(x, y) {
 /* ---------- Állapot ---------- */
 let group = null, DL = null, kk = 1, st = null, stC = null, body = null, items = [];   // st: ahonnan kinő, stC: ahová visszacsukódik (ha más)
 let morphT = 99, closeT = -1, ca = 0;
+// A halomból nyitva (a pill ott dől): előbb a helyén, kicsiben egyenesedik fel (rotT s), és csak utána nyúlik ki (rotD s-mal
+// később). Előtte a dőlés a kinyúlással együtt, 0,9 s alatt fogyott el, így a test már a teljes képernyőnyire nőtt, mire
+// felegyenesedett: egy hatalmas, ferde lap forgott a képen (Patrik: „így elkezd forogni, sokkal smoothabban nyíljon meg, mint
+// amikor a torony menüből nyomok rá”). A dőlés a legközelebbi vízszintes helyzetig fogy (a pill 180°-ra szimmetrikus, a test
+// felirat nélküli), így legfeljebb 90°-ot fordul.
+let rotT = 0.3, rotD = 0;
 let tintRv = 0;                                   // a projekt színe a testben: a pill hover-képének kinyílása (megmarad átméretezéskor)
 
 export function drumStart() { morphT = 0; closeT = -1; ca = 0; outroT = 0; bendS = null; bendB = 0; bendV = 0; bendT = 0; waveRel = false; fadeOut = false; fadeA = 1; }       // nyitás: a pill kinyúlik
@@ -1641,6 +1647,8 @@ const TINT_FS = pillImageFS.replace('uniform sampler2D uMap;', 'uniform sampler2
 export function buildDrum(grp, layout, k, opts) {
   disposeDrum();
   group = grp; DL = layout; kk = k; st = opts.pillStart || null; stC = opts.closeTo || null;
+  if (st && st.rz) st = Object.assign({}, st, { rz: st.rz - Math.PI * Math.round(st.rz / Math.PI) });
+  { const a = st ? Math.min(1, Math.abs(st.rz || 0) / (Math.PI / 2)) : 0; rotT = 0.24 + 0.3 * a; rotD = a > 0.01 ? 0.6 * rotT : 0; }
   // az üvegtest: a toronybeli pill geometriája, amit a négy negyedénél fogva húzunk szét (setStretch)
   const depth01 = S.depth / 100, th = S.thick / 100;
   const geo = glassSlab(stadium, PW, PH, depth01, 72, th);
@@ -1793,8 +1801,9 @@ export function updateDrum(dt, s, closing, sRaw = s) {
     ca = Math.max(0, ca - dt / 0.18);
   } else {
     morphT += dt;
-    mx = ease(clamp(morphT / 0.75, 0, 1)); my = ease(clamp((morphT - 0.15) / 0.75, 0, 1)); mp = ease(clamp(morphT / 0.9, 0, 1));
-    ca = clamp((morphT - 0.7) / 0.4, 0, 1);
+    const mt = Math.max(0, morphT - rotD);           // a halomból nyitva a kinyúlás a felegyenesedés után indul
+    mx = ease(clamp(mt / 0.75, 0, 1)); my = ease(clamp((mt - 0.15) / 0.75, 0, 1)); mp = ease(clamp(mt / 0.9, 0, 1));
+    ca = clamp((mt - 0.7) / 0.4, 0, 1);
     if (fadeOut) { fadeA = Math.max(0, fadeA - dt / 0.2); ca *= fadeA; }
   }
   const s0 = (closing && stC) || st || { x: 0, y: 0, z: 0, sc: 1 };
@@ -1825,7 +1834,8 @@ export function updateDrum(dt, s, closing, sRaw = s) {
   body.holder.visible = ex < DL.vh + 60;
   body.holder.position.set(lerp(s0.x, 0, mp), lerp(s0.y, 0, mp) + ex * k * body.pf * mp, zz);
   body.holder.scale.set(sxy, sxy, zS);
-  body.holder.rotation.z = lerp(s0.rz || 0, 0, mp);       // a halomból nyitva a pill dőléséből egyenesedik fel
+  // a halomból nyitva a pill dőléséből egyenesedik fel, a helyén, mielőtt kinőne (rotT, rotD fent)
+  body.holder.rotation.z = closing ? lerp(s0.rz || 0, 0, mp) : (s0.rz || 0) * (1 - ease(clamp(morphT / rotT, 0, 1)));
   // a test körvonala a képernyőn (az előlap síkjában): ehhez vágjuk a tartalmat
   {
     const px = 1 / (k * body.pf), pxz = 1 / (k * pfz), dpr = renderer.getPixelRatio();
