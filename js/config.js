@@ -7,6 +7,7 @@ export const PROJECTS = [
   // kategóriánként egymás alatt (Patrik: így nem kell kategória-szűrő, egyben látszik, ami összetartozik)
   { id: 'P01', name: 'Water',           cat: 'Font',  meta: '', image: 'assets/projects/water/cover.webp', focus: [0.52, 0.5],
     palette: [[0.74, 0.76, 0.79], [0.56, 0.58, 0.61], [0.42, 0.43, 0.46]],   // szürkés alufólia (Patrik)
+    img: { tint: [0.62, 0.66, 0.72], floor: 0.16, black: 0.015, gain: 6 },   // a borító szinte fekete, hoverre üres volt: grafit (Patrik: „valami sötét … fekete”; a tiszta fekete nem látszik színként)
     detail: {   // Patrik szövege (a Behance-en ez áll fent; „legyen egyelőre ez a szöveg”)
       label: { hu: 'Betűtípus', en: 'Typeface' },
       intro: { hu: 'Az Everything is type projekt keretében az angol ABC-t alufóliából formáltam meg, amely tökéletesen tükrözi a techno világának csillogó, futurisztikus esztétikáját. A betűkészlet a Water nevet kapta, utalva az alufólia fényjátékára és a techno kultúrában betöltött szerepére, ahol a víz gyakran fontosabb, mint az alkohol. Az alkotásomat a cyber sigilism stílus ihlette, és minden betűt kézzel formáltam meg.',
