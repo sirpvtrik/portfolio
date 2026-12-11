@@ -38,12 +38,12 @@ export function updateWaves(dt) {
   WU.uRise.value = wavesRise();   // belépés: a szalagok alulról úsznak fel (a pillekkel együtt)
   WU.uFront.value = waveFront();  // hero után: fentről lefelé fénylenek fel, fényes élű fronttal (utána jönnek a pillek)
   WU.uShift.value = S.wshift / 100 * 1.4 * shiftK;   // ~70 → a szalagok épp a pillek széléig érnek (a shader a képarányhoz igazítja)
-  // a négyszögek szélessége: a Folyékony stílus legfeljebb 0,40 egységnyire ér be (plusz a Középre eltolás); a régi
-  // stílusok messzebbre érnek, azoknál a teljes képernyő
-  const W = U.uRes.value.x, H = U.uRes.value.y, sh = WU.uShift.value * Math.max(0, 0.5 * W / H - 0.25);
+  // a négyszögek szélessége: a Folyékony stílusnál a csúcs-shader számolja a zenei értékekből (liqReach a shaders/waves.js-ben:
+  // csendben 0,40 egység, hangos zenénél amennyire a szalag kinyúlhat); a régi stílusok messzebbre érnek, azoknál a teljes képernyő
+  const W = U.uRes.value.x, H = U.uRes.value.y;
   updateHug(dt, W, H);
   // körbeölelve a felső / alsó él mentén is futnak: ilyenkor oldalanként a képernyő fele (a shader a kerettől messze kilép)
-  WU.uReachN.value = S.wstyle === 2 ? (WU.uHug.value > 0 ? 1 : Math.min(2, (0.41 + sh) * Math.min(H, W * 1.6) / W * 2)) : 2;
+  WU.uReachN.value = S.wstyle === 2 && WU.uHug.value > 0 ? 1 : 2;
 }
 
 /* ---------- Körbeölelés (teszt; Patrik: „picit körbeölelje a pill keretet”) ----------

@@ -3,12 +3,40 @@
 // többi részén a shader le sem fut (a régi, teljes képernyős változat minden képpontra mindkét oldalt kiszámolta).
 
 // position = (u: 0 a szélen → 1 befelé, y: −1..1, oldal: −1 bal / +1 jobb)
+// Közös rész (a csúcs- és a képpont-shader is használja, így a négyszög és a levágás mindig ugyanott van):
+// shiftH: a Középre eltolás képernyőmagasság-egységben, a képarányhoz igazítva (uShift = 1 → a szalag a pillek széléig ér
+// bármilyen széles képernyőn; álló (mobil) képernyőn 0).
+// liqReach: a Folyékony szalag legnagyobb kinyúlása a széltől (Hs-egységben), a pillanatnyi zenei értékekből: a strand()
+// korlátainak összege (a befelé tolás lágy korlátja, a legnagyobb kilengés, vastagság és fodor) + a fényudvar helye. Ennél beljebb nem
+// rajzol. Előtte fix 0,40 volt, és hangos zenénél a szalag túlnyúlt rajta: álló telefonon a két oldal levágása egy
+// téglalapként látszott középen, a torony mögött (Patrik: „buggos a közepénél a hullám … valami téglalap”). Csendben 0,40.
+const reachGLSL = /* glsl */`
+  float shiftH() { return uShift * max(0.0, 0.5 * uRes.x / uRes.y - 0.25); }
+  float liqReach() {
+    float bm = 0.0;
+    for (int j = 0; j < 6; j++) bm = max(bm, uBands[j]);             // a specAt() súlyozott átlag: legfeljebb a legnagyobb sáv
+    float beat = uBeat * uReact, sp = bm * uAmp * uReact, mid = uMid * uReact, high = uHigh * uReact;
+    float c = 0.118 + uPush * 0.11 + sp * 0.03;
+    float over = max(c - 0.15, 0.0);
+    c += -over * over / (over + 0.05) + 0.062 * (1.0 + beat * 1.1) + 0.0055 * (0.3 + mid * 5.0 + sp * 3.0);
+    float w = 0.059 * (1.0 + beat * 0.45 + sp * 0.5);
+    float r = 0.0012 * (0.12 + high * 9.0 + mid * 2.5 + sp * 3.0);
+    return max(0.40, c + w + r + 0.1);                                 // + 0,1: a fényudvar a levágás előtt elfogy
+  }`;
+
 export const waveVS = /* glsl */`
-  uniform float uReachN;      // a négyszög szélessége NDC-ben (2 = a teljes képernyő)
+  uniform float uReachN;      // a négyszög szélessége NDC-ben (2 = a teljes képernyő); a Folyékony stílusnál (körbeölelés
+                              // nélkül) itt számoljuk, a liqReach()-ből
+  uniform float uStyle, uHug, uShift, uPush, uBeat, uReact, uAmp, uMid, uHigh;
+  uniform vec2 uRes;
+  uniform float uBands[6];
   varying float vSide;
+  ${reachGLSL}
   void main() {
     vSide = position.z;
-    gl_Position = vec4(position.z * (1.0 - position.x * uReachN), position.y, 0.0, 1.0);
+    float rn = uReachN;
+    if (uStyle > 1.5 && uHug <= 0.0) rn = min(2.0, (liqReach() + 0.01 + shiftH()) * min(uRes.y, uRes.x * 1.6) / uRes.x * 2.0);
+    gl_Position = vec4(position.z * (1.0 - position.x * rn), position.y, 0.0, 1.0);
   }`;
 
 export const waveFS = /* glsl */`
@@ -45,9 +73,7 @@ export const waveFS = /* glsl */`
   }
   // egy fényszalag távolsága a képernyő szélétől (képernyőmagasság egységben)
   // közös, lassú fő hullám + kis eltérés → a szalagok együtt futnak, finoman szétválnak és összeérnek
-  // a Középre eltolás képernyőmagasság-egységben, a képarányhoz igazítva:
-  // uShift = 1 → a szalag a pillek széléig ér bármilyen széles képernyőn; álló (mobil) képernyőn 0
-  float shiftH() { return uShift * max(0.0, 0.5 * uRes.x / uRes.y - 0.25); }
+  ${reachGLSL}
   float curve(float y, float side, float k, float sp, float beat) {
     float env = pow(sin(3.14159265 * clamp(y, 0.0, 1.0)), 1.2);
     float t = uTime + side * 3.7;
@@ -142,9 +168,12 @@ export const waveFS = /* glsl */`
     // középvonal: lassú, nagy ívek (a basszus kilengeti) + a hangsávok helyi kidomborodása + végigfutó hullámok
     float sway = sin(yy * (3.1 - k * 0.9) + t * 0.33 + k * 2.0) * 0.042 + sin(yy * 1.7 - t * 0.21 + k) * 0.02;
     float run = sin(yy * 10.5 - t * 1.9 + k * 1.3) * 0.0055 * (0.3 + mid * 5.0 + sp * 3.0);
-    float c = 0.088 + k * 0.03 + uPush * 0.11 + sway * (1.0 + beat * 1.1) + sp * 0.03 + run;
-    float over = max(c - 0.19, 0.0);
-    c += shiftH() - over * over / (over + 0.06);                       // lágy korlát: a hatósugáron (a négyszögön) belül marad
+    // a befelé tolás (zene, görgetés) lágy korláttal (0,20-ig); a hullámzás utána jön, korlát nélkül: előtte a korlát a teljes
+    // középvonalra hatott, és hangos zenénél a kilengést is kisimította, a két szalag egyenes, függőleges sávvá vált (téglalapnak
+    // hatott a torony mögött). A liqReach() ugyanezt számolja: ha itt változik, ott is.
+    float c = 0.088 + k * 0.03 + uPush * 0.11 + sp * 0.03;
+    float over = max(c - 0.15, 0.0);
+    c += shiftH() - over * over / (over + 0.05) + sway * (1.0 + beat * 1.1) + run;
     // csavarodás: a szalag lapja lassan körbefordul
     float tw = yy * (2.4 + k * 0.7) + t * 0.19 + sin(yy * 1.15 - t * 0.13 + k * 3.0) * 1.3;
     float ct = cos(tw);
@@ -206,7 +235,10 @@ export const waveFS = /* glsl */`
   // z = a sarokban ennyivel van kijjebb a test valódi (kisebb sugarú) széle a vezető ívnél (px): a szalag külső széle ide tapad
   vec3 frameCoord(vec2 px, float Rs) {
     vec2 p = px - uFrame.xy, h = uFrame.zw;
-    if (uHug <= 0.0) return vec3(h.x - abs(p.x), p.y, 0.0);         // a régi hullám: a szélétől mért távolság, a magasság mentén
+    // a régi hullám: a saját (bal / jobb) szélétől mért távolság, a magasság mentén. Nem a közelebbi széltől (abs): álló telefonon
+    // a két négyszög középen átfedi egymást, és a bal oldal a jobb félre is kirajzolta a saját szalagját a jobb széltől mérve
+    // (és fordítva), amit a négyszög széle függőlegesen elvágott: ez látszott téglalapnak a torony mögött
+    if (uHug <= 0.0) return vec3(h.x - p.x * vSide, p.y, 0.0);
     float R = uFrameR, ay = abs(p.y);
     vec2 q = vec2(abs(p.x), ay) - (h - R);
     float e, s, gap = 0.0;
@@ -232,7 +264,7 @@ export const waveFS = /* glsl */`
     // uHug = 0-nál a keret a képernyő, így ez pontosan a régi: xe a szélétől mért távolság, y a magasság mentén
     float Rs = uFrameR * 0.68;                                         // a szalag közepe kb. itt fordul a sarokban
     vec3 fc = frameCoord(px, Rs);
-    float xe = fc.x / Hs, reach = mix(0.40, uHugReach, uHug);
+    float xe = fc.x / Hs, reach = mix(liqReach(), uHugReach, uHug);
     if (xe - shiftH() > reach) return vec3(0.0);                       // messze a kerettől nincs mit számolni
     float L = (uFrame.w - uFrameR) + Rs * 1.5707963 + uWrap;           // a szalag fél hossza (px)
     float y = (fc.y + L) / (2.0 * L) + uRise;
