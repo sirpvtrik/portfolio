@@ -125,7 +125,7 @@ export const touchUpdate = glassButton(document.getElementById('pjTouch'));
 // Patrik: itt csak halványan látszódjon, hol vagyunk: vékony, halvány körvonal fényudvar nélkül
 const iconRing = cursorRing({ k: 0.3, pad: 2, halo: 0 });
 let iconOver = null;
-document.querySelectorAll('.ct-ic, .cb, .spk, .ct-av, .lg-b').forEach(el => {
+document.querySelectorAll('.ct-ic, .cb, .spk, .ct-av, .lg-b, .art').forEach(el => {
   el.addEventListener('pointerenter', e => { if (e.pointerType !== 'touch') iconOver = el; });
   el.addEventListener('pointerleave', () => { if (iconOver === el) iconOver = null; });
 });
@@ -133,8 +133,11 @@ export function iconsUpdate(dt) {
   let r = null;
   if (iconOver) {
     const cs = getComputedStyle(iconOver);
-    if (cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.5 && iconOver.getClientRects().length) r = iconOver.getBoundingClientRect();
-    else iconOver = null;
+    // a szülők átlátszósága is számít (a borító a lejátszó felső sorával együtt jelenik meg, a saját átlátszósága mindig 1)
+    let op = parseFloat(cs.opacity);
+    for (let e = iconOver.parentElement, n = 0; e && n < 3; e = e.parentElement, n++) op *= parseFloat(getComputedStyle(e).opacity);
+    if (cs.visibility === 'hidden' || !iconOver.getClientRects().length) iconOver = null;
+    else if (op > 0.5) r = iconOver.getBoundingClientRect();          // még halványan: a kurzor vár, amíg előjön
   }
   iconRing(dt, r, 1);
   setCursorDim(document.querySelector('.pl:hover, .ct:hover, .lg:hover, .flt:hover') ? 0.4 : 1);   // a lejátszó / névjegy / szűrő fölött a kurzor is halványabb

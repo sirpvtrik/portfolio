@@ -136,6 +136,15 @@ export const START = Math.max(0, PROJECTS.findIndex(p => p.name === 'Oldalra fú
 /* ---------- Kapcsolat (a jobb felső névjegy-blob, js/contact.js) ----------
    Patriktól kell még: a Behance-profil címe, az Instagram címe és a kapcsolati e-mail. Ami üres, az nem kattintható. */
 export const CONTACT = { behance: '', instagram: '', email: '' };
+
+/* ---------- Zene a lejátszóban (js/audio.js) ----------
+   Lejátszási lista, az első az alap (Patrik saját száma; Patrik: „az egyik zeném legyen az alap zene … lehet lecserélem”).
+   src: az assets/music-ban; title / artist: a lejátszó felirata; cover: borítókép (ha nincs, a borító helyén forgó hangjegy);
+   dur: a hossza (amíg a böngésző be nem töltötte); bpm / offset: a BPM-szinkronhoz, előre becsülve (ugyanazzal a módszerrel,
+   mint a feltöltött fájlnál). Nem saját zenét csak engedéllyel / CC BY licenccel. A feltöltött saját fájl a lista végére kerül. */
+export const MUSIC = [
+  { src: 'assets/music/1151112.mp3', title: '1151112', artist: 'Madarász Patrik', dur: 284.8, bpm: 140, offset: 0 },
+];
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- Glass beállítások (Figma alapértékek) ---------- */

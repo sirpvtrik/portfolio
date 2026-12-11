@@ -4,7 +4,7 @@ import { scene, onLayer, LAYER_PL, rt, U, bufSize } from './scene.js';
 import { fullscreenVS } from './shaders/fullscreen.js';
 import { playerFS } from './shaders/player.js';
 import { uiIn } from './entrance.js';
-import { actx, mode, fileBuf, vol, playing, setVol, togglePlay, switchTo, position, duration, seekTo } from './audio.js';
+import { vol, playing, setVol, togglePlay, nextTrack, prevTrack, position, duration, seekTo } from './audio.js';
 
 /* ---------- Blob lejátszó: nyitás, hangerő, előző / következő ---------- */
 const pl = document.getElementById('pl'), spk = document.getElementById('spk');
@@ -64,6 +64,9 @@ const part = el => { el.style.opacity = 0; el.style.visibility = 'hidden'; retur
 const partTop = part(pl.querySelector('.c-top'));
 const partBtn = ['prev', 'play', 'next'].map(id => part(document.getElementById(id)));
 let onAmt = 0;
+// a borító forog, amíg szól a zene (Patrik), mint egy lemez: lassan felpörög és lassan áll meg; 9 mp egy kör
+const artSpin = document.getElementById('artSpin');
+let spin = 0, spinV = 0;
 // e: tűrés. Tűrés nélkül a lebegőpontos kerekítés (x + w egy hajszállal a határ alatt) menet közben is beavatkozott, és
 // lenullázta a szélesség sebességét: a névjegy pillje csukáskor ettől jobbra túllendült a profilképen (Patrik)
 export function keepBase(c, v, m, e = 0.25) {
@@ -104,14 +107,8 @@ volEl.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { setVol(Math.max(0, vol - 0.05)); applyVol(); e.preventDefault(); }
 });
 document.getElementById('play').addEventListener('click', togglePlay);
-document.getElementById('prev').addEventListener('click', () => {
-  if (!actx) return;
-  if (position() > 2 || !fileBuf) seekTo(0); else switchTo(mode === 'file' ? 'synth' : 'file');
-});
-document.getElementById('next').addEventListener('click', () => {
-  if (!actx) return;
-  if (fileBuf) switchTo(mode === 'file' ? 'synth' : 'file'); else seekTo(0);
-});
+document.getElementById('prev').addEventListener('click', () => prevTrack());
+document.getElementById('next').addEventListener('click', () => nextTrack(1));
 applyVol();
 
 // a lejátszó üvegét rajzoló teljes képernyős réteg
@@ -155,6 +152,10 @@ export function plUpdate(dt) {
   // A tartalom fokozatosan, részenként jelenik meg (Patrik: „ne kelljen megvárni, mire a teteje is kinyílik”): minden elem
   // akkor látszik, amikor a saját üveg-formája már a helyén van (a rugós alak aktuális helyzetéből), csukáskor ugyanígy tűnik el.
   showPart(partTop, sst(0.82, 0.98, plCur[0][2] / 236), dt, plTarget === 0);           // felső sor: amikor a felső pill kiszélesedett
+  spinV += ((playing && !reduced ? 1 : 0) - spinV) * (1 - Math.exp(-1.4 * dt));
+  if (spinV < 0.002 && !playing) spinV = 0;
+  spin = (spin + spinV * dt * 40) % 360;
+  if (partTop.v > 0 && spinV > 0) artSpin.style.transform = 'rotate(' + spin.toFixed(2) + 'deg)';
   for (let i = 0; i < 3; i++) showPart(partBtn[i], fitOf(plCur[3 + i], FIN[3 + i]), dt, plTarget === 0);   // előző / lejátszás / következő: a saját körük
   // hangerő-sáv: folyamatosan nő az alsó pillel (a csukott fehér körből), nem a végén vált át
   if (!nudged && !reduced && plTarget === 1 && g.a > 0.97) { nudged = true; nudgeT = 0; }
@@ -194,7 +195,9 @@ let scrubbing = false;
 export function updateTime() {
   const d = duration(), p = scrubbing ? seekEl.value / 1000 * d : position();
   if (!scrubbing) seekEl.value = Math.round(p / d * 1000);
-  trackSub.textContent = fmt(p) + ' / ' + fmt(d);
+  // csak az eltelt idő (a „név · 0:00 / 4:44” nem fért ki, levágta az időt); a teljes a képernyőolvasónak
+  trackSub.textContent = fmt(p);
+  seekEl.setAttribute('aria-valuetext', fmt(p) + ' / ' + fmt(d));
 }
 seekEl.addEventListener('pointerdown', () => { scrubbing = true; });
 seekEl.addEventListener('input', () => { seekTo(seekEl.value / 1000 * duration()); updateTime(); });

@@ -1,6 +1,8 @@
-// Zene: WebAudio demó loop, saját fájl betöltése, analyser, basszus-detektor, BPM-becslés,
-// és a zenei reakció (hullámok, logó, pill-pulzálás) kockánkénti számolása
-import { S, reduced } from './config.js';
+// Zene: lejátszási lista (Patrik saját száma az alap, config.js MUSIC), saját fájl betöltése, analyser, basszus-detektor,
+// BPM-becslés, és a zenei reakció (hullámok, logó, pill-pulzálás) kockánkénti számolása. A kódból generált demó loop csak
+// tartalék (ha a szám nem tölthető be).
+import { S, reduced, MUSIC } from './config.js';
+import { readTags } from './id3.js';
 import { U } from './scene.js';
 import { WU } from './waves.js';
 import { scrollVel } from './pills.js';
@@ -11,10 +13,13 @@ import { wavesIn } from './entrance.js';
 /* ---------- Audio ---------- */
 export let actx = null, master, analyser, freq;
 let rev, dly, noiseBuf;
-export let playing = false, mode = 'synth', fileBuf = null;
-let fileSrc = null, nextT = 0, step = 0;
-let synthOrigin = 0, fileStartAt = 0, fileTitle = '';
-let trackBpm = 92, beatOffset = 0;   // a saját számnál betöltéskor becsülve
+// mode: 'el' = a lista egy száma szól (egy <audio> elemen át, ami folyamatosan töltődik: nem kell az egész számot
+// dekódolni, ~100 MB lenne), 'synth' = a demó loop (tartalék)
+export let playing = false, mode = MUSIC.length ? 'el' : 'synth';
+const list = MUSIC.map(t => Object.assign({}, t));
+let cur = 0, el = null;
+let nextT = 0, step = 0, synthOrigin = 0;
+let trackBpm = 92, beatOffset = 0;   // a lista számainál a configból, a saját fájlnál betöltéskor becsülve
 const BPM = 92, STEP = 60 / BPM / 4;
 export let vol = 0.8;   // hangerő 0..1 (a lejátszó állítja a setVol-lal)
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -49,6 +54,11 @@ function initAudio() {
   const nd = noiseBuf.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
   setInterval(scheduler, 25);
   document.getElementById('seek').disabled = false;
+  el = new Audio(); el.preload = 'auto';
+  actx.createMediaElementSource(el).connect(master);
+  el.addEventListener('ended', () => { if (list.length > 1) go(cur + 1); });
+  el.addEventListener('error', onElError);
+  if (mode === 'el' && list.length) { el.src = list[cur].src; el.loop = list.length < 2; }
 }
 function pad(notes, t, dur) {
   const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.6;
@@ -119,35 +129,93 @@ function setPlaying(v) {
 }
 export async function togglePlay() {
   if (!actx) initAudio();
-  if (playing) { await actx.suspend(); setPlaying(false); }
-  else { await actx.resume(); setPlaying(true); scheduler(); }
+  if (playing) { if (mode === 'el') el.pause(); setPlaying(false); await actx.suspend(); return; }
+  // az elem play()-e még a kattintáson belül (az iOS Safari csak így engedi), utána a hang-környezet
+  const p = mode === 'el' ? el.play() : null;
+  setPlaying(true);
+  try { await actx.resume(); if (p) await p; }
+  catch (err) { if (mode === 'el' && err && err.name !== 'AbortError') { setPlaying(false); return; } }
+  scheduler();
 }
 export function setVol(v) {
   vol = v;
   if (master) master.gain.value = 0.85 * vol;
 }
 
-/* ---------- Saját zene betöltése (a borítóra kattintva) ---------- */
-const trackArtist = document.getElementById('trackArtist');
-document.getElementById('file').addEventListener('change', async e => {
+/* ---------- A lejátszott szám: felirat, idő, borító ---------- */
+const trackArtist = document.getElementById('trackArtist'), trackSub = document.getElementById('trackSub');
+const art = document.querySelector('.art'), artImg = document.getElementById('artImg'), bpmOut = document.getElementById('bpmOut');
+const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+// a borító a számmal vált (a lejátszó forgatja, player.js); ha nincs képe, a helyén forgó hangjegy (Patrik)
+artImg.addEventListener('error', () => art.classList.remove('has-img'));
+function showTrack(t) {
+  trackName.textContent = t.title; trackArtist.textContent = t.artist || '';
+  if (!actx) trackSub.textContent = fmt(t.dur || 0);    // indulás előtt a hossza, utána az eltelt idő (player.js updateTime)
+  if (t.cover) { artImg.src = t.cover; art.classList.add('has-img'); }
+  else { art.classList.remove('has-img'); artImg.removeAttribute('src'); }
+}
+function showBpm() { bpmOut.textContent = '~' + trackBpm + ' BPM'; }
+// a lista i-edik száma (ha szól a zene, rögtön indul; ha még nincs hang-környezet, csak a felirat vált)
+function go(i) {
+  cur = (i % list.length + list.length) % list.length;
+  const t = list[cur];
+  mode = 'el'; showTrack(t);
+  trackBpm = t.bpm || 120; beatOffset = t.offset || 0; showBpm();
+  if (!el) return;
+  el.src = t.src; el.loop = list.length < 2;                // egyetlen szám ismétlődik, több szám után a következő jön
+  if (playing) el.play().catch(() => {});
+}
+export function nextTrack(d = 1) {
+  if (!list.length || mode === 'synth') { seekTo(0); return; }
+  go(cur + d);
+}
+export function prevTrack() {
+  if (list.length < 2 || mode === 'synth' || (actx && position() > 2)) seekTo(0); else go(cur - 1);
+}
+// nem játszható le: a saját fájl kikerül a listából; a lista száma (pl. hálózati hiba) helyett a demó loop szól
+function onElError() {
+  if (!el.getAttribute('src') || mode !== 'el') return;
+  const t = list[cur];
+  if (t && t.own) {
+    list.splice(cur, 1);
+    go(cur - 1);
+    trackName.textContent = 'Nem lejátszható fájl';
+    setTimeout(() => { if (list[cur]) trackName.textContent = list[cur].title; }, 2500);
+    return;
+  }
+  mode = 'synth'; step = 0;
+  if (actx) { nextT = actx.currentTime + 0.05; synthOrigin = nextT; }
+  trackBpm = BPM; beatOffset = 0; showBpm();
+  showTrack({ title: 'Demó loop', artist: 'Demó', dur: 128 * STEP });
+  el.removeAttribute('src');
+  if (playing) scheduler();
+}
+if (list.length) { showTrack(list[0]); trackBpm = list[0].bpm || 120; beatOffset = list[0].offset || 0; showBpm(); }
+else showTrack({ title: 'Demó loop', artist: 'Demó', dur: 128 * STEP });
+
+/* ---------- Saját zene betöltése (a borítóra kattintva): a lista végére kerül, és rögtön szól ---------- */
+document.getElementById('file').addEventListener('change', e => {
   const f = e.target.files && e.target.files[0];
+  e.target.value = '';
   if (!f) return;
   if (!actx) initAudio();
-  const title = f.name.replace(/\.[^.]+$/, '');
-  fileTitle = title;
-  trackName.textContent = 'Betöltés…';
-  try {
-    const buf = await actx.decodeAudioData(await f.arrayBuffer());
-    mode = 'file'; fileBuf = buf;
-    const est = detectBpm(buf); trackBpm = est.bpm; beatOffset = est.offset;
-    document.getElementById('bpmOut').textContent = '~' + trackBpm + ' BPM';
-    seekTo(0);
-    trackName.textContent = title; trackArtist.textContent = 'Saját fájl';
-    await actx.resume(); setPlaying(true);
-  } catch (err) {
-    trackName.textContent = 'Nem lejátszható fájl';
-  }
-  e.target.value = '';
+  const t = { src: URL.createObjectURL(f), title: f.name.replace(/\.[^.]+$/, ''), artist: 'Saját fájl', own: true, dur: 0, bpm: 120 };
+  list.push(t);
+  go(list.length - 1);
+  if (!playing) togglePlay();
+  // cím, előadó és borító a fájl címkéiből (ID3), ha van
+  readTags(f).then(tg => {
+    if (!tg) return;
+    if (tg.title) t.title = tg.title;
+    if (tg.artist) t.artist = tg.artist;
+    if (tg.cover) t.cover = URL.createObjectURL(tg.cover);
+    if (list[cur] === t) showTrack(t);
+  });
+  // tempó: a háttérben (a teljes dekódolás csak ehhez kell)
+  f.arrayBuffer().then(ab => actx.decodeAudioData(ab)).then(buf => {
+    const est = detectBpm(buf); t.bpm = est.bpm; t.offset = est.offset;
+    if (list[cur] === t) { trackBpm = t.bpm; beatOffset = t.offset; showBpm(); }
+  }).catch(() => {});
 });
 
 /* ---------- Tempó-becslés a saját számhoz (mély-energia ütésekből, autokorrelációval) ---------- */
@@ -188,37 +256,23 @@ function detectBpm(buf) {
   return { bpm, offset: bestOff / fps };
 }
 
-/* ---------- Váltás a demó és a saját szám között, idő, tekerés ---------- */
-export function switchTo(m) {
-  if (!actx) initAudio();
-  if (m === 'file' && fileBuf) {
-    mode = 'file'; seekTo(0);
-    trackName.textContent = fileTitle; trackArtist.textContent = 'Saját fájl';
-  } else {
-    if (fileSrc) { try { fileSrc.stop(); } catch (_) {} fileSrc = null; }
-    mode = 'synth'; step = 0; nextT = actx.currentTime + 0.05; synthOrigin = nextT;
-    trackName.textContent = 'Demó loop'; trackArtist.textContent = 'Demó';
-  }
+/* ---------- Idő, tekerés ---------- */
+export function duration() {
+  if (mode === 'el') { const d = el && el.duration; return d && isFinite(d) ? d : (list[cur] && list[cur].dur) || 1; }
+  return 128 * STEP;
 }
-export function duration() { return mode === 'file' && fileBuf ? fileBuf.duration : 128 * STEP; }
 export function position() {
   if (!actx) return 0;
-  const d = duration();
-  const p = mode === 'file' ? actx.currentTime - fileStartAt : actx.currentTime - synthOrigin;
+  if (mode === 'el') return el.currentTime || 0;
+  const d = duration(), p = actx.currentTime - synthOrigin;
   return ((p % d) + d) % d;
 }
 export function seekTo(pos) {
   if (!actx) return;
-  if (mode === 'file' && fileBuf) {
-    if (fileSrc) { try { fileSrc.stop(); } catch (_) {} }
-    fileSrc = actx.createBufferSource(); fileSrc.buffer = fileBuf; fileSrc.loop = true;
-    fileSrc.connect(master); fileSrc.start(0, pos);
-    fileStartAt = actx.currentTime - pos;
-  } else {
-    step = Math.floor(pos / STEP) % 128;
-    nextT = actx.currentTime + 0.03;
-    synthOrigin = nextT - step * STEP;
-  }
+  if (mode === 'el') { try { el.currentTime = pos; } catch (_) {} return; }
+  step = Math.floor(pos / STEP) % 128;
+  nextT = actx.currentTime + 0.03;
+  synthOrigin = nextT - step * STEP;
 }
 
 /* ---------- Zenei reakció (kockánként) ---------- */
@@ -284,7 +338,7 @@ export function updateAudio(dt) {
   // BPM-szinkron: a tempóval arányos áramlás + lökés minden ütemre
   let syncPulse = 0, bpmFactor = 1;
   if (S.bpmSync && actx && on) {
-    const ph = (((position() - (mode === 'file' ? beatOffset : 0)) * trackBpm / 60) % 1 + 1) % 1;
+    const ph = (((position() - (mode === 'el' ? beatOffset : 0)) * trackBpm / 60) % 1 + 1) % 1;
     syncPulse = (0.5 + 0.5 * Math.cos(ph * Math.PI * 2)) * 0.6 * musicAmt;   // puha hullám az ütemen, nem rángatás
     bpmFactor = 1 + (trackBpm / 92 - 1) * musicAmt;
   }
